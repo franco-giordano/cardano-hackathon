@@ -4,7 +4,9 @@ import {
   getBundledValidators,
   GiftCardContract,
   hasBundledBlueprint,
+  type SettingsRef,
 } from "./contract.js";
+import { settingsRefFor } from "./settings.js";
 
 // The blueprint is bundled before tests run (the npm "pretest" hook calls
 // scripts/bundle-blueprint.mjs), so these run only once the on-chain component
@@ -19,6 +21,27 @@ const SEED_UTXO = {
   outputIndex: 0,
 };
 
+function settingsRef(outputIndex: number): SettingsRef {
+  return settingsRefFor(
+    {
+      seedUtxo: { ...SEED_UTXO, outputIndex },
+      authKeyHash: "00000000000000000000000000000000000000000000000000000000",
+      applyDelay: 0,
+    },
+    0,
+  );
+}
+
+function offlineContract(settings: SettingsRef): GiftCardContract {
+  return new GiftCardContract({
+    // Pure derivation does not touch these; cast for the offline test.
+    provider: undefined as never,
+    wallet: undefined as never,
+    network: "preview",
+    settings,
+  });
+}
+
 describe("GiftCard off-chain", () => {
   it.runIf(bundled)("bundles both validators from the blueprint", () => {
     const { giftCard, redeem } = getBundledValidators();
@@ -29,15 +52,7 @@ describe("GiftCard off-chain", () => {
   it.runIf(bundled)(
     "derives a policy id and redeem address from the bundled blueprint",
     () => {
-      // No validators passed — the contract uses the bundled blueprint.
-      const contract = new GiftCardContract({
-        // Pure derivation does not touch these; cast for the offline test.
-        provider: undefined as never,
-        wallet: undefined as never,
-        network: "preview",
-      });
-
-      const scripts = contract.getScripts("hello world", SEED_UTXO);
+      const scripts = offlineContract(settingsRef(0)).getScripts("hello world", SEED_UTXO);
 
       // Policy id is a 28-byte blake2b-224 hash → 56 hex chars.
       expect(scripts.policyId).toMatch(/^[0-9a-f]{56}$/);
@@ -47,4 +62,12 @@ describe("GiftCard off-chain", () => {
       expect(scripts.unit).toBe(scripts.policyId + "68656c6c6f20776f726c64");
     },
   );
+
+  it.runIf(bundled)("binds the redeem address to the Settings instance", () => {
+    const a = offlineContract(settingsRef(0)).getScripts("hello world", SEED_UTXO);
+    const b = offlineContract(settingsRef(1)).getScripts("hello world", SEED_UTXO);
+    // Same mint policy, different redeem script: the settings are a parameter.
+    expect(b.policyId).toBe(a.policyId);
+    expect(b.redeemAddress).not.toBe(a.redeemAddress);
+  });
 });

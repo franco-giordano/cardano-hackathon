@@ -11,12 +11,18 @@ in a transaction that burns the token. The validators guarantee that each gift
 card is unique and that the locked value is released only by burning its
 token. They do not restrict *who* redeems it.
 
+An **admin** can **pause** the protocol through a Settings instance of the
+[contracts-library](https://github.com/input-output-hk/contracts-library)
+(beta). It holds one value, `pause_protocol: Bool`. While it is `True`, no gift
+card can be redeemed; creating gift cards is unaffected.
+
 ## Actors
 
 | Actor     | Role                                                                     |
 |-----------|--------------------------------------------------------------------------|
 | Giver     | Creates the gift card: funds the gift and mints the token.               |
 | Redeemer  | Spends the locked UTxO, burns the token, and receives the gift.          |
+| Admin     | Owns the Settings instance: launches it and proposes/applies `pause_protocol`. |
 
 ## Assets
 
@@ -51,6 +57,8 @@ the transaction.
 Parameters:
 - `token_name: ByteArray`: the gift-card token's asset name.
 - `policy_id: ByteArray`: the `gift_card` policy id for this gift card.
+- `settings_policy: PolicyId`: the policy id of the settings NFT.
+- `settings_token_name: AssetName`: the asset name of the settings NFT.
 
 Datum and redeemer: unused on-chain. Off-chain code attaches an inline datum
 `[seed_tx_hash, seed_output_index, token_name]` so the gift card's parameters
@@ -58,6 +66,22 @@ can be recovered from the UTxO. The redeemer is unit.
 
 Rule: the locked UTxO can be spent only if the same transaction burns exactly
 `-1` of `token_name` under `policy_id`, and nothing else under that policy.
+In addition, a reference input must hold the settings NFT with an inline
+`SettingsDatum` whose `current` value is `ProtocolSettings { pause_protocol }`,
+and `pause_protocol` must be `False`.
+
+### Settings (contracts-library)
+
+The Settings validator comes from the contracts-library (`settings_typed`); it
+is not part of this project's blueprint. It is parameterised by a one-shot seed
+UTxO, the credentials allowed to propose and apply changes (both the admin's
+key here), an `apply_delay` in ms, and the token name `settings`.
+
+- Its datum is `SettingsDatum { current, next, next_apply }`; `current` is
+  `ProtocolSettings { pause_protocol: Bool }` (`Constr 0 [Bool]`).
+- **Propose** writes a new value to `next`, with `next_apply` at least
+  `apply_delay` after the transaction's validity range.
+- **Apply** moves `next` to `current` once `next_apply` has passed.
 
 ## Transactions
 
@@ -74,6 +98,7 @@ Rule: the locked UTxO can be spent only if the same transaction burns exactly
 | | |
 |---|---|
 | Inputs  | The UTxO locked at the `redeem` address (it carries the token). |
+| Reference inputs | The Settings UTxO (it carries the settings NFT). |
 | Mint    | `-1` `token_name` under the same policy, redeemer `Burn`. |
 | Outputs | The released gift to the redeemer's address. |
 
@@ -87,6 +112,9 @@ Rule: the locked UTxO can be spent only if the same transaction burns exactly
    burning any other amount or name under the policy fails.
 4. **Isolation.** Each gift card's policy is parameterised by its own seed, so
    tokens and locked funds of different gift cards cannot be confused.
+5. **Pause.** While the Settings instance's `pause_protocol` is `True`, no
+   value leaves any `redeem` address. Which Settings instance counts is fixed
+   by `redeem`'s parameters, never by a datum or redeemer.
 
 ## Out of scope
 

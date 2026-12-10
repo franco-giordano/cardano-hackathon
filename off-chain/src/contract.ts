@@ -4,8 +4,8 @@ import {
   BuiltinByteString,
   BuiltTx,
   deserializeDatum,
-  Integer,
   IFetcher,
+  Integer,
   ISubmitter,
   List,
   mConStr0,
@@ -14,6 +14,7 @@ import {
   NetworkInput,
   output,
   outputReference,
+  referenceInput,
   resolveScriptHash,
   spend,
   stringToHex,
@@ -24,11 +25,16 @@ import {
 
 import { bundledBlueprint } from "./blueprint.generated.js";
 
-// Core, framework-agnostic bindings for the GiftCard contract. This module has
-// no Node-only dependencies (no `fs`), so it is safe to import in a browser
-// frontend as well as a backend. The on-chain blueprint is bundled in at build
-// time from ../blueprint/plutus.json (see scripts/bundle-blueprint.mjs), so the
-// contract always knows its validators — consumers never supply them.
+// Core, framework-agnostic bindings for the GiftCard contract, gated by the
+// contracts-library Settings protocol (beta). This module has no Node-only
+// dependencies (no `fs`), so it is safe to import in a browser frontend as well
+// as a backend. The on-chain blueprint is bundled in at build time from
+// ../blueprint/plutus.json (see scripts/bundle-blueprint.mjs), so the contract
+// always knows its validators — consumers never supply them.
+//
+// The `redeem` validator reads the Settings UTxO (a reference input) and
+// refuses to release a gift card while `pause_protocol` is true. Which Settings
+// instance it reads is fixed by its parameters (`SettingsRef`).
 
 /** Plutus language version the on-chain validators are compiled to. */
 export const LANGUAGE_VERSION = "V3" as const;
@@ -55,6 +61,17 @@ export type GiftCardValidators = {
 export type SeedUtxo = {
   txHash: string;
   outputIndex: number;
+};
+
+/**
+ * The Settings instance the gift cards are gated by: the settings NFT
+ * (policy id + hex token name) and the address of the UTxO holding it. See
+ * `settingsRefFor` in ./settings.ts.
+ */
+export type SettingsRef = {
+  policyId: string;
+  tokenName: string;
+  address: string;
 };
 
 /**
@@ -105,25 +122,38 @@ export function hasBundledBlueprint(): boolean {
 
 /**
  * The GiftCard validators bundled at build time. Throws if none was bundled —
- * build the on-chain component and run the off-chain `just build`, or pass
- * `validators` to the contract explicitly.
+ * build the on-chain component and run the off-chain `just build`.
  */
 export function getBundledValidators(): GiftCardValidators {
   if (bundledBlueprint === null) {
     throw new Error(
       "No blueprint was bundled into this build. Build the on-chain component " +
         "(its `just build` writes ../blueprint/plutus.json), then run the " +
-        "off-chain `just build`; or pass `validators` to GiftCardContract.",
+        "off-chain `just build`.",
     );
   }
   return getGiftCardValidators(bundledBlueprint);
 }
 
 /**
- * Where the contract reads the chain and sends transactions. Every Mesh
- * provider (BlockfrostProvider, YaciProvider, ...) is both.
+ * Where the contracts read the chain and send transactions. Every Mesh
+ * provider (BlockfrostProvider, YaciProvider, ...) is both. Give a MeshWallet
+ * the same provider object: its UTxO reads are cached for 10 s, and a submit
+ * clears that cache.
  */
 export type GiftCardProvider = IFetcher & ISubmitter;
+
+/** The UTxO holding the settings NFT, or undefined if it isn't on chain. */
+export async function findSettingsUtxo(
+  fetcher: IFetcher,
+  settings: SettingsRef,
+): Promise<UTxO | undefined> {
+  const utxos = await fetcher.fetchAddressUTxOs(
+    settings.address,
+    settings.policyId + settings.tokenName,
+  );
+  return utxos.find((u) => u.output.plutusData !== undefined);
+}
 
 /**
  * The lovelace and assets to lock in a gift card, by unit (policy id + hex
@@ -132,27 +162,23 @@ export type GiftCardProvider = IFetcher & ISubmitter;
 export type GiftValue = { lovelace?: bigint } & Record<string, bigint>;
 
 export type GiftCardContractInput = {
-  /**
-   * Reads chain state (UTxOs, protocol parameters, cost models) and submits.
-   * Give a MeshWallet the same provider object: its UTxO reads are cached for
-   * 10 s, and a submit through this provider clears that cache.
-   */
+  /** Reads chain state (UTxOs, protocol parameters, cost models) and submits. */
   provider: GiftCardProvider;
   /**
    * The network transactions are built for: "preview", "preprod", "mainnet",
    * or a devnet's `customNetwork(...)`. Every address is checked against it.
    */
   network: NetworkInput;
-  /**
-   * The wallet that pays, gets the change, and signs: a MeshWallet (backend)
-   * or a CIP-30 wallet API (frontend).
-   */
+  /** The wallet that pays, gets the change, and signs. */
   wallet: TxWallet;
+  /** The Settings instance that can pause redemptions. */
+  settings: SettingsRef;
 };
 
 export class GiftCardContract {
   private readonly provider: GiftCardProvider;
   private readonly wallet: TxWallet;
+  private readonly settings: SettingsRef;
   private readonly builder: TxBuilder;
   private readonly giftCardCompiledCode: string;
   private readonly redeemCompiledCode: string;
@@ -160,9 +186,10 @@ export class GiftCardContract {
   constructor(input: GiftCardContractInput) {
     this.provider = input.provider;
     this.wallet = input.wallet;
-    // One builder builds every transaction. It reads protocol parameters and
-    // cost models from the provider, and works out the scripts' execution
-    // units with Mesh's local evaluator: no provider evaluation endpoint needed.
+    this.settings = input.settings;
+    // One builder builds every gift-card transaction. It reads protocol
+    // parameters and cost models from the provider, and works out the scripts'
+    // execution units with Mesh's local evaluator.
     this.builder = new TxBuilder({ network: input.network, provider: input.provider });
     const validators = getBundledValidators();
     this.giftCardCompiledCode = validators.giftCard;
@@ -182,9 +209,17 @@ export class GiftCardContract {
     );
   }
 
-  /** Apply the (token name, policy id) parameters to the redeem spend script. */
+  /**
+   * Apply the (token name, policy id, settings policy, settings token name)
+   * parameters to the redeem spend script.
+   */
   private redeemCbor(tokenNameHex: string, policyId: string): string {
-    return applyParamsToScript(this.redeemCompiledCode, [tokenNameHex, policyId]);
+    return applyParamsToScript(this.redeemCompiledCode, [
+      tokenNameHex,
+      policyId,
+      this.settings.policyId,
+      this.settings.tokenName,
+    ]);
   }
 
   /**
@@ -215,7 +250,8 @@ export class GiftCardContract {
 
   /**
    * Build a transaction that mints a unique gift-card token and locks
-   * `giftValue` at the redeem script address. Returns the built, UNSIGNED
+   * `giftValue` at the redeem script address. Creating works while the
+   * protocol is paused; only redeeming is gated. Returns the built, UNSIGNED
    * transaction: `await built.sign()` then `await built.submit()` (the wallet
    * signs), or hand `built.tx` to your own signer.
    */
@@ -256,11 +292,21 @@ export class GiftCardContract {
 
   /**
    * Build a transaction that burns a gift-card token and releases the locked
-   * assets to the wallet. `giftCardUtxo` is the UTxO sitting at the redeem
-   * script address (see `getGiftCardUtxo`). Returns the built, UNSIGNED
-   * transaction, as `createGiftCard` does.
+   * assets to the wallet. The Settings UTxO is attached as a reference input;
+   * the build fails script evaluation while the protocol is paused.
+   * `giftCardUtxo` is the UTxO sitting at the redeem script address (see
+   * `getGiftCardUtxo`). Returns the built, UNSIGNED transaction, as
+   * `createGiftCard` does.
    */
   redeemGiftCard = async (giftCardUtxo: UTxO): Promise<BuiltTx> => {
+    const settingsUtxo = await findSettingsUtxo(this.provider, this.settings);
+    if (settingsUtxo === undefined) {
+      throw new Error(
+        `Settings UTxO not found at ${this.settings.address}. ` +
+          "Launch the Settings instance first (`just settings-init`).",
+      );
+    }
+
     const inlineDatum = deserializeDatum<List>(
       giftCardUtxo.output.plutusData!,
     ).list;
@@ -285,6 +331,7 @@ export class GiftCardContract {
           redeemer: { data: mConStr1([]) },
           assets: { [tokenNameHex]: -1n },
         }),
+        referenceInput({ utxo: settingsUtxo, label: "settings" }),
       ],
       { payer: this.wallet },
     );

@@ -1,20 +1,22 @@
-import { existsSync } from "node:fs";
+import { existsSync, readFileSync, writeFileSync } from "node:fs";
 
 import { config as loadDotenv } from "dotenv";
 import {
   BlockfrostProvider,
   customNetwork,
   MeshWallet,
-  NetworkInput,
+  type NetworkInput,
   YaciProvider,
 } from "@meshsdk/core";
 
 import { GiftCardContract } from "./contract.js";
+import { chainTime, ProtocolSettings, type SettingsDeployment } from "./settings.js";
 
-// Node-only helpers: reading configuration from the environment and wiring up a
-// provider + wallet. Importing this in a browser bundle would pull in `node:fs`
-// (via dotenv); frontends import the package root ("." → ./contract), which
-// already carries the bundled blueprint, and build their own BrowserWallet.
+// Node-only helpers: reading configuration from the environment, persisting the
+// Settings deployment, and wiring up a provider + wallet. Importing this in a
+// browser bundle would pull in `node:fs` (via dotenv); frontends import the
+// package root ("." → ./contract + ./settings), which already carries the
+// bundled blueprint, and build their own BrowserWallet.
 
 const NETWORK_IDS = { preview: 0, preprod: 0, mainnet: 1 } as const;
 export type Network = keyof typeof NETWORK_IDS;
@@ -156,24 +158,36 @@ export async function resolveNetwork(
 }
 
 /**
- * Wire up a provider (Yaci devnet or Demeter, per the environment), a
- * mnemonic-backed MeshWallet, and a GiftCardContract. The contract uses the
- * blueprint bundled at build time. The wallet is initialized and ready to use.
- * Backend convenience; a frontend passes its CIP-30 wallet API and constructs
- * GiftCardContract directly.
+ * Where the Settings deployment is persisted. It names public chain data (a
+ * seed UTxO and a key hash), so committing it is safe; it is per network, and
+ * a reset devnet needs a fresh `just settings-init`.
  */
-export async function createGiftCardContractFromEnv(options: {
-  env: GiftCardEnv;
-}): Promise<{
-  contract: GiftCardContract;
+export const DEPLOYMENT_FILE = "settings.json";
+
+export function loadDeployment(path = DEPLOYMENT_FILE): SettingsDeployment | null {
+  if (!existsSync(path)) return null;
+  return JSON.parse(readFileSync(path, "utf-8")) as SettingsDeployment;
+}
+
+export function saveDeployment(
+  deployment: SettingsDeployment,
+  path = DEPLOYMENT_FILE,
+): void {
+  writeFileSync(path, `${JSON.stringify(deployment, null, 2)}\n`);
+}
+
+/**
+ * Wire up a provider (Yaci devnet or Demeter, per the environment) and a
+ * mnemonic-backed MeshWallet. The wallet is initialized and ready to use.
+ */
+export async function createWalletFromEnv(env: GiftCardEnv): Promise<{
   wallet: MeshWallet;
   provider: ChainProvider;
 }> {
-  const { env } = options;
-  // The wallet and the contract share this one provider object on purpose:
+  // The wallet and the contracts share this one provider object on purpose:
   // MeshWallet reads its UTxOs through the provider's shared cache (kept for
-  // 10 s), and each transaction's submit() clears that cache, so the next
-  // build sees the UTxOs the last one spent as gone.
+  // 10 s), and a submit clears that cache, so the next build sees the UTxOs
+  // the last one spent as gone.
   const provider = createProvider(env.provider);
   const wallet = new MeshWallet({
     networkId: env.networkId,
@@ -182,15 +196,88 @@ export async function createGiftCardContractFromEnv(options: {
     key: { type: "mnemonic", words: env.mnemonic },
   });
   await wallet.init();
+  return { wallet, provider };
+}
 
+/**
+ * Wire up the provider, the wallet, the Settings instance in `deployment`, and
+ * a GiftCardContract gated by it. Backend convenience; a frontend constructs
+ * ProtocolSettings / GiftCardContract directly with its own wallet.
+ */
+export async function createGiftCardContractFromEnv(options: {
+  env: GiftCardEnv;
+  deployment: SettingsDeployment;
+}): Promise<{
+  contract: GiftCardContract;
+  settings: ProtocolSettings;
+  wallet: MeshWallet;
+  provider: ChainProvider;
+}> {
+  const { env, deployment } = options;
+  const { wallet, provider } = await createWalletFromEnv(env);
+  const network = await resolveNetwork(env, provider);
+
+  const settings = new ProtocolSettings({ provider, wallet, network, deployment });
   const contract = new GiftCardContract({
     provider,
-    network: await resolveNetwork(env, provider),
+    network,
     wallet,
+    settings: settings.ref,
   });
 
-  return { contract, wallet, provider };
+  return { contract, settings, wallet, provider };
 }
+
+const wait = (ms: number) => new Promise((r) => setTimeout(r, ms));
+
+/**
+ * Wait until a submitted tx is on chain (its outputs are queryable). Indexers
+ * return 404 for a not-yet-included tx, so errors are retried. With `address`,
+ * also wait until that address lists the tx's outputs: a public indexer can
+ * serve a tx before its address index catches up, and the next command would
+ * see a stale wallet.
+ */
+export async function waitForTx(
+  provider: ChainProvider,
+  txHash: string,
+  address?: string,
+  timeoutMs = 180_000,
+): Promise<void> {
+  const deadline = Date.now() + timeoutMs;
+  while (Date.now() < deadline) {
+    try {
+      if (
+        (await provider.fetchUTxOs(txHash)).length > 0 &&
+        (address === undefined ||
+          (await provider.fetchAddressUTxOs(address)).some((u) => u.input.txHash === txHash))
+      )
+        return;
+    } catch {
+      // not indexed yet
+    }
+    await wait(2000);
+  }
+  throw new Error(`tx ${txHash} was not confirmed in time`);
+}
+
+/**
+ * Wait until the chain (its latest block) reaches `time` (POSIX ms), so a
+ * validity range starting there is accepted.
+ */
+export async function waitUntil(
+  provider: ChainProvider,
+  time: number,
+  timeoutMs = 600_000,
+): Promise<void> {
+  const ms = time - Date.now();
+  if (ms > 0) await wait(ms);
+  const deadline = Date.now() + timeoutMs;
+  while ((await chainTime(provider)) < time) {
+    if (Date.now() > deadline) throw new Error("the chain did not advance in time");
+    await wait(2000);
+  }
+}
+
 /**
  * On a local Yaci devnet, fund an address from the built-in faucet so a fresh
  * wallet has something to spend. No-op on Demeter (use a pre-funded wallet
