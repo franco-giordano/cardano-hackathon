@@ -65,11 +65,9 @@ chain. A future scheduled job can submit deliveries for buyers. The marketplace 
 together. The frontend should show credits as shop-specific balances throughout
 the purchase, delivery and resale flows.
 
-Run `just test-on-chain` for the validator scenarios. In the flow tester, use
-**Load 800 of 1,000** to settle below the target and unlock the first installment.
-Use **Load cancelled campaign** to see the completed atomic refund. Actions stay
-visible with an explanation when blocked. The simulator works without a wallet
-or a running devnet.
+Run `just test-on-chain` for the validator scenarios. The
+[CLI guide](../off-chain/README.md) describes the devnet demos for settlement
+below the target and cancellation with a refund.
 
 [NuMarket's merchant guide](https://guide.numarket.co/numarket-overview) is the
 closest product reference for upfront merchant funding without a minimum target.
