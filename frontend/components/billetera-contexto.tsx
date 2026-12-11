@@ -12,8 +12,31 @@ import {
 } from "react";
 import type { BrowserWallet, Wallet } from "cardano-hackathon-off-chain";
 
+import { adelantoApi, type RedAdelanto } from "@/lib/adelanto-live";
+
 // Mesh is several megabytes, so it loads only here, after the page is up.
 const cargarMesh = () => import("cardano-hackathon-off-chain");
+
+let cargaLocal: Promise<void> | undefined;
+
+async function cargarBilleteraLocal(red: RedAdelanto | null) {
+  const walletUrl = red?.billeteraLocal;
+  if (!walletUrl) return;
+  cargaLocal ??= new Promise<void>((terminar) => {
+    const script = document.createElement("script");
+    const finalizar = () => {
+      clearTimeout(espera);
+      window.removeEventListener("yacidevkit:ready", finalizar);
+      terminar();
+    };
+    const espera = window.setTimeout(finalizar, 4_000);
+    window.addEventListener("yacidevkit:ready", finalizar, { once: true });
+    script.src = new URL("/wallet-sdk.js", walletUrl).href;
+    script.onerror = finalizar;
+    document.head.appendChild(script);
+  });
+  await cargaLocal;
+}
 
 // The id of the wallet the person connected last, kept in this browser so a
 // reload brings the connection back without asking again.
@@ -66,7 +89,7 @@ export type Conexion = {
   /** Balance in lovelace. */
   saldo: bigint;
   direccion: string;
-  /** False when the wallet is on mainnet; Adelanto runs on preprod. */
+  /** CIP-30 reports testnet as network ID 0. */
   redDePrueba: boolean;
 };
 
@@ -84,6 +107,7 @@ type Contexto = {
   estado: EstadoBilletera;
   /** The page just loaded and is bringing back the wallet connected last time. */
   reconectando: boolean;
+  red: RedAdelanto | null;
   conectar: (billetera: Wallet) => Promise<void>;
   desconectar: () => void;
 };
@@ -96,6 +120,7 @@ export function BilleteraProvider({ children }: { children: React.ReactNode }) {
   // The wallet extensions found in this browser; they do not change while the
   // page is open.
   const instaladas = useRef<Wallet[]>([]);
+  const [red, setRed] = useState<RedAdelanto | null>(null);
   const hayRecordada = useSyncExternalStore(
     sinSuscripcion,
     () => leerRecordada() !== null,
@@ -104,8 +129,11 @@ export function BilleteraProvider({ children }: { children: React.ReactNode }) {
 
   useEffect(() => {
     let vigente = true;
-    cargarMesh()
-      .then(async ({ BrowserWallet }) => {
+    Promise.all([cargarMesh(), adelantoApi<RedAdelanto>("?config").catch(() => null)])
+      .then(async ([{ BrowserWallet }, configurada]) => {
+        if (!vigente) return;
+        setRed(configurada);
+        await cargarBilleteraLocal(configurada);
         if (!vigente) return;
         const billeteras = BrowserWallet.getInstalledWallets();
         instaladas.current = billeteras;
@@ -165,8 +193,8 @@ export function BilleteraProvider({ children }: { children: React.ReactNode }) {
 
   const reconectando = estado.paso === "buscando" && hayRecordada;
   const valor = useMemo(
-    () => ({ estado, reconectando, conectar, desconectar }),
-    [estado, reconectando, conectar, desconectar],
+    () => ({ estado, reconectando, red, conectar, desconectar }),
+    [estado, reconectando, red, conectar, desconectar],
   );
   return <BilleteraContexto.Provider value={valor}>{children}</BilleteraContexto.Provider>;
 }

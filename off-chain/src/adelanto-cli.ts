@@ -1,4 +1,4 @@
-import { readFileSync, writeFileSync } from "node:fs";
+import { existsSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 
 import { type BuiltTx, MeshWallet, type TxInput } from "@meshsdk/core";
 
@@ -15,7 +15,7 @@ import { chainTime, type SettingsDeployment } from "./settings.js";
 
 const help = `Adelanto on Cardano (amounts in lovelace or credit units)
 
-  demo [settle|cancel]                     Local Yaci only, ephemeral funded wallets
+  demo [settle|cancel|web <deployment>]    Local Yaci only, ephemeral funded wallets
   wallet <platform|merchant|buyer> [ada]   Read a role address, optionally top it up on Yaci
   settings-init <settings.json> <fee-bps> <max-bonus-bps> [upgrade-delay-ms]
   prepare <settings.json> <campaign.json> [upgrade-delay-ms]
@@ -109,10 +109,19 @@ async function show(campaign: AdelantoCampaign, provider: ChainProvider, walletA
   });
 }
 
-async function demo(connection: AdelantoConnection, provider: ChainProvider, mode: string) {
-  if (mode !== "settle" && mode !== "cancel") throw new Error("Expected demo settle or demo cancel");
+async function demo(connection: AdelantoConnection, provider: ChainProvider, mode: string, file?: string) {
+  if (mode !== "settle" && mode !== "cancel" && mode !== "web") throw new Error("Expected demo settle, cancel or web");
+  const webFile = mode === "web" ? present(file, "deployment path") : undefined;
+  const replace = webFile !== undefined && existsSync(webFile);
+  if (replace) {
+    const existing = new AdelantoCampaign(connection, load<AdelantoDeployment>(webFile));
+    if (await existing.readState()) {
+      console.log(`Web campaign already registered at ${webFile}`);
+      return;
+    }
+  }
   const wallets = [];
-  for (const role of roles) {
+  for (const role of mode === "web" ? roles.slice(0, 2) : roles) {
     const wallet = await walletFromMnemonic(provider, 0, MeshWallet.brew() as string[]);
     const address = await wallet.getChangeAddress();
     if (!(await topupOnDevnet(provider, address, "10"))) throw new Error("The demo requires a local Yaci faucet");
@@ -123,7 +132,6 @@ async function demo(connection: AdelantoConnection, provider: ChainProvider, mod
   const [platform, merchant, buyer] = wallets;
   const treasury = await platform.getChangeAddress();
   const payout = await merchant.getChangeAddress();
-  const buyerAddress = await buyer.getChangeAddress();
   const settings = await launchAdelantoSettings(connection, platform, {
     treasury, feeBps: 400n, maxBonusBps: 5000n, paused: false,
   }, delay);
@@ -131,12 +139,24 @@ async function demo(connection: AdelantoConnection, provider: ChainProvider, mod
   const { built, campaign } = await prepareAdelantoCampaign(connection, settings.deployment, platform, merchant, delay);
   await submit(provider, "Registry and delegate registration", built);
 
-  const deadline = await chainTime(provider) + 30_000;
+  const deadline = await chainTime(provider) + (mode === "web" ? 86_400_000 : 30_000);
   const opening = await campaign.open(merchant, {
     payout, target: 100_000_000n, cap: null, bonusBps: 2500n,
     deadline, installments: 2, intervalMs: 15_000, firstDelayMs: 0, reserve,
   });
   await submit(provider, "Campaign approved and opened", opening, [merchant, platform]);
+  if (webFile) {
+    if (replace) {
+      const temp = `${webFile}.${process.pid}.tmp`;
+      save(temp, campaign.deployment);
+      renameSync(temp, webFile);
+    } else {
+      save(webFile, campaign.deployment);
+    }
+    console.log(`Web campaign ready at ${webFile}`);
+    return;
+  }
+  const buyerAddress = await buyer.getChangeAddress();
   await submit(provider, "Contribution", await campaign.contribute(buyer, 20_000_000n));
   if (mode === "cancel") {
     await submit(provider, "Atomic cancellation and refund", await campaign.cancel(platform));
@@ -167,7 +187,7 @@ async function run(command: string | undefined, args: string[]) {
   const connection = { provider, network };
   const wallet = (role: Role) => roleWallet(provider, env.provider.kind === "yaci" ? 0 : env.networkId, role);
 
-  if (command === "demo") return demo(connection, provider, args[0] ?? "settle");
+  if (command === "demo") return demo(connection, provider, args[0] ?? "settle", args[1]);
   if (command === "wallet") {
     const role = args[0] as Role;
     if (!roles.includes(role)) throw new Error("Expected platform, merchant or buyer");

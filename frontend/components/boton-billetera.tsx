@@ -21,7 +21,7 @@ function abreviar(direccion: string): string {
  * browser has, the connection, or how to get a wallet when there is none.
  */
 export function BotonBilletera() {
-  const { estado, reconectando, conectar, desconectar } = useBilletera();
+  const { estado, reconectando, red, conectar, desconectar } = useBilletera();
   const dialogo = useRef<HTMLDialogElement>(null);
   const conectada = estado.paso === "conectada";
 
@@ -53,6 +53,14 @@ export function BotonBilletera() {
             Tu billetera
           </h2>
 
+          {red?.billeteraLocal && (
+            <p>
+              <a href={red.billeteraLocal} target="_blank" rel="noreferrer" className={enlace}>
+                Abrir la billetera del devnet
+              </a>
+              {" "}para crear una cuenta y cargar ADA de prueba.
+            </p>
+          )}
           {estado.paso === "buscando" && (
             <p className="text-on-surface-variant">
               {reconectando
@@ -68,7 +76,7 @@ export function BotonBilletera() {
             </p>
           )}
 
-          {estado.paso === "sin-billetera" && (
+          {estado.paso === "sin-billetera" && !red?.billeteraLocal && (
             <>
               <p>
                 Para comprar créditos necesitás una billetera. Es una extensión
@@ -79,7 +87,7 @@ export function BotonBilletera() {
                   <a className={enlace} href={LACE_URL} target="_blank" rel="noreferrer">
                     Instalá Lace
                   </a>{" "}
-                  y elegí la red de prueba Preprod.
+                  y elegí la red configurada{red ? ` (${red.nombre})` : ""}.
                 </li>
                 <li>
                   <a className={enlace} href={FAUCET_URL} target="_blank" rel="noreferrer">
@@ -137,15 +145,9 @@ export function BotonBilletera() {
                   {abreviar(estado.conexion.direccion)}
                 </span>
               </div>
-              {estado.conexion.redDePrueba ? (
-                <p className="font-semibold text-stamp-green">
-                  Conectada a la red de prueba.
-                </p>
-              ) : (
+              {red && estado.conexion.redDePrueba !== (red.networkId === 0) && (
                 <p role="alert" className="text-stamp-red">
-                  Tu billetera está en la red principal. Adelanto todavía
-                  funciona solo en la red de prueba Preprod: cambiala en los
-                  ajustes de la billetera y volvé a conectar.
+                  Seleccioná {red.nombre} en tu billetera y volvé a conectar.
                 </p>
               )}
               <button type="button" className={`${enlace} self-start`} onClick={desconectar}>

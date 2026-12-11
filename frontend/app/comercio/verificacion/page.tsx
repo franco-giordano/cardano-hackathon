@@ -3,7 +3,7 @@ import Link from "next/link";
 import { notFound } from "next/navigation";
 
 import { BotonVerificar } from "@/components/boton-verificar";
-import { Encabezado, Etiqueta, Pagina, Pie } from "@/components/encabezado";
+import { Encabezado, Etiqueta, Pagina } from "@/components/encabezado";
 import { Icono } from "@/components/icono";
 import { Chequeos } from "@/components/reputacion";
 import { buscarCampana, MI_COMERCIO } from "@/lib/campanas";
@@ -106,7 +106,6 @@ export default function Verificacion() {
           />
         </section>
       </Pagina>
-      <Pie />
     </>
   );
 }

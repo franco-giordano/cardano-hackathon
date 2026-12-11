@@ -5,7 +5,8 @@ import { useState } from "react";
 import { creditsFor, merchantPayout, protocolFee } from "cardano-hackathon-off-chain/math";
 
 import { COMISION_BPS, describirEntregas } from "@/lib/campanas";
-import { leerMonto, miles, pesos, porcentaje } from "@/lib/formato";
+import { leerMonto, miles, porcentaje } from "@/lib/formato";
+import { adaEntera, mostrarAda, mostrarCreditos } from "@/lib/adelanto-live";
 import {
   alcanza,
   EXTRA_MINIMO_BPS,
@@ -16,14 +17,16 @@ import {
   NOMBRE_NIVEL,
   type Verificacion,
 } from "@/lib/reputacion";
-import { BotonAccion } from "./accion";
+import { EstadoTransaccion, useTransaccion } from "./adelanto-en-red";
+import { useBilletera } from "./billetera-contexto";
+import { ESTILO_BOTON } from "@/lib/estilos";
 import { Icono } from "./icono";
 
 const DIAS = [15, 30, 45];
 const EXTRAS = [10, 15, 20, 25, 30];
 const CADA_SEMANAS = [1, 2, 4];
 const ENTREGAS = [4, 8, 12];
-const EJEMPLO = 10_000n;
+const EJEMPLO = 10_000_000n;
 
 const campo =
   "min-h-[48px] w-full border border-primary-container bg-surface px-space-md py-space-sm text-on-surface placeholder:text-outline";
@@ -119,14 +122,18 @@ export function FormularioCampana({
   const [comercio, setComercio] = useState("");
   const [barrio, setBarrio] = useState("");
   const [proposito, setProposito] = useState("");
-  const [meta, setMeta] = useState(2_000_000n);
+  const [meta, setMeta] = useState(100n);
   const [dias, setDias] = useState(30);
   const [extra, setExtra] = useState(Math.max(25, minimo));
   const [cadaSemanas, setCadaSemanas] = useState(1);
   const [cantidad, setCantidad] = useState(8);
 
+  const apertura = useTransaccion();
+  const { red } = useBilletera();
+  const [error, setError] = useState<string | null>(null);
+  const objetivo = adaEntera(meta);
   const tasa = { num: BigInt(100 + extra), den: 100n };
-  const comision = protocolFee(meta, COMISION_BPS);
+  const comision = protocolFee(objetivo, COMISION_BPS);
   const creditosEjemplo = creditsFor(EJEMPLO, tasa);
 
   function extraBloqueado(opcion: number): boolean {
@@ -140,6 +147,15 @@ export function FormularioCampana({
     if (proposito.trim() === "") return "Contá para qué vas a usar la plata.";
     if (meta <= 0n) return "Escribí cuánta plata necesitás.";
     return null;
+  }
+
+  function publicar() {
+    const problema = validar();
+    setError(problema);
+    if (!problema) void apertura.publicar({
+      comercio, barrio, proposito, amount: objetivo.toString(), bonus: String(extra * 100),
+      days: String(dias), installments: String(cantidad), weeks: String(cadaSemanas),
+    });
   }
 
   return (
@@ -181,14 +197,14 @@ export function FormularioCampana({
           <span className={rotulo}>Meta</span>
           <span className="relative flex items-center">
             <span className="pointer-events-none absolute left-space-md font-headline-md text-headline-md text-primary">
-              $
+              ADA
             </span>
             <input
               inputMode="numeric"
               autoComplete="off"
               value={miles(meta)}
               onChange={(e) => setMeta(leerMonto(e.target.value, 1_000_000_000n))}
-              className="min-h-[56px] w-full border border-primary-container bg-surface pr-space-md pl-9 font-headline-lg text-headline-lg text-primary tabular-nums"
+              className="min-h-[56px] w-full border border-primary-container bg-surface pr-space-md pl-20 font-headline-lg text-headline-lg text-primary tabular-nums"
             />
           </span>
         </label>
@@ -200,7 +216,7 @@ export function FormularioCampana({
           mostrar={(d) => `${d}`}
         />
         <p className="font-body-sm text-body-sm text-on-surface-variant">
-          Si llegás a la meta, recibís toda la plata junta ese mismo día.
+          Al liquidar la campaña, recibís lo recaudado de una vez.
         </p>
       </Paso>
 
@@ -261,32 +277,37 @@ export function FormularioCampana({
         aria-live="polite"
         className="torn-edge-bottom mb-2 flex flex-col gap-space-sm border-x border-t border-on-secondary-fixed bg-secondary-container p-space-lg text-on-secondary-fixed"
       >
-        <span>Quien pone {pesos(EJEMPLO)} recibe</span>
+        <span>Quien pone {mostrarAda(EJEMPLO)} recibe</span>
         <span className="font-headline-lg text-headline-lg text-stamp-red tabular-nums">
-          {pesos(creditosEjemplo)} en créditos
+          {mostrarCreditos(creditosEjemplo)} en créditos
         </span>
         <span className="font-body-sm text-body-sm tabular-nums">
           en {describirEntregas({ cantidad, cadaSemanas })}: unos{" "}
-          {pesos(creditosEjemplo / BigInt(cantidad))} cada vez
+          {mostrarCreditos(creditosEjemplo / BigInt(cantidad))} cada vez
         </span>
         <div className="flex flex-col gap-space-xs border-t border-on-secondary-fixed pt-space-sm font-body-sm text-body-sm tabular-nums">
           <span>
-            Vos recibís {pesos(merchantPayout(meta, COMISION_BPS))} al llegar a la meta
+            Vos recibís {mostrarAda(merchantPayout(objetivo, COMISION_BPS))} si recaudás toda la meta
           </span>
           <span>
-            Adelanto cobra {porcentaje(COMISION_BPS)} % si llegás a la meta: {pesos(comision)}
+            Adelanto cobra {porcentaje(COMISION_BPS)} % al liquidar la campaña ({mostrarAda(comision)} sobre la meta)
           </span>
           <span>Tenés {dias} días para juntarla</span>
         </div>
       </section>
 
       <div className="flex flex-col gap-space-sm">
-        <BotonAccion verbo="publicar la campaña" validar={validar}>
-          Publicar campaña
-        </BotonAccion>
-        <p className="text-center font-body-sm text-body-sm text-on-surface-variant">
-          Si no llegás a la meta, cada cliente recupera lo que puso y no pagás nada.
-        </p>
+        {red?.billeteraLocal ? (
+          <button type="button" className={ESTILO_BOTON.primario} disabled={apertura.ocupado || !!apertura.publicada}
+            onClick={publicar}>
+            Publicar campaña de prueba
+          </button>
+        ) : <p>La plataforma debe aprobar y publicar campañas en esta red.</p>}
+        {error && <p role="alert">{error}</p>}
+        <EstadoTransaccion aviso={apertura.aviso} hash={apertura.hash} />
+        {apertura.publicada && (
+          <Link href={`/campana/${apertura.publicada}`} className={ESTILO_BOTON.secundario}>Ver campaña publicada</Link>
+        )}
       </div>
     </>
   );

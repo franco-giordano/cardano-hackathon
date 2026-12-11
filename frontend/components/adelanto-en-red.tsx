@@ -1,0 +1,117 @@
+"use client";
+
+import { useEffect, useRef, useState } from "react";
+
+import {
+  adelantoApi, type CatalogoAdelanto, type EnvioAdelanto, type FirmaAdelanto, type OperacionAdelanto,
+} from "@/lib/adelanto-live";
+import { useBilletera, type Conexion } from "./billetera-contexto";
+
+export function useCampanasEnRed(id?: string, conBilletera = false) {
+  const { estado } = useBilletera();
+  const direccion = conBilletera && estado.paso === "conectada" ? estado.conexion.direccion : undefined;
+  const params = new URLSearchParams();
+  if (id) params.set("id", id);
+  if (direccion) params.set("address", direccion);
+  const url = `?${params}`;
+  const [revision, setRevision] = useState(0);
+  const [respuesta, setRespuesta] = useState<{ url: string; datos?: CatalogoAdelanto; error?: string }>();
+  useEffect(() => {
+    const controller = new AbortController();
+    adelantoApi<CatalogoAdelanto>(url, undefined, controller.signal)
+      .then((datos) => setRespuesta({ url, datos }))
+      .catch((error: Error) => {
+        if (!controller.signal.aborted) setRespuesta({ url, error: error.message });
+      });
+    return () => controller.abort();
+  }, [url, revision]);
+  const actual = respuesta?.url === url ? respuesta : undefined;
+  return { ...actual, cargando: !actual, actualizar: () => setRevision((anterior) => anterior + 1) };
+}
+
+async function firmar(firma: FirmaAdelanto, conexion: Conexion) {
+  if (await conexion.wallet.getNetworkId() !== firma.red.networkId) {
+    throw new Error(`Seleccioná ${firma.red.nombre} en tu billetera y volvé a conectar.`);
+  }
+  if (await conexion.wallet.getChangeAddress() !== conexion.direccion) {
+    throw new Error("Cambiaste de cuenta. Volvé a conectar tu billetera.");
+  }
+  const witness = await conexion.wallet.signTx(firma.cbor, true, false);
+  return adelantoApi<EnvioAdelanto>("", { draft: firma.id, witness });
+}
+
+async function esperarConfirmacion(hash: string) {
+  for (let i = 0; i < 40; i++) {
+    const status = await adelantoApi<{ estado: string }>(`?tx=${hash}`).catch(() => null);
+    if (status?.estado === "included") return true;
+    if (status?.estado === "failed") throw new Error("La transacción entró en un bloque, pero el contrato la rechazó.");
+    await new Promise((resolve) => setTimeout(resolve, 2_500));
+  }
+  return false;
+}
+
+export function useTransaccion(actualizar?: () => void) {
+  const { estado } = useBilletera();
+  const [aviso, setAviso] = useState<string>();
+  const [hash, setHash] = useState<string>();
+  const [publicada, setPublicada] = useState<string>();
+  const [canje, setCanje] = useState<string>();
+  const [ocupado, setOcupado] = useState(false);
+  const pendiente = useRef(false);
+
+  async function ejecutar(preparar: (conexion: Conexion) => Promise<FirmaAdelanto>) {
+    if (pendiente.current) return;
+    if (estado.paso !== "conectada") {
+      setAviso("Conectá tu billetera para continuar.");
+      return;
+    }
+    pendiente.current = true;
+    setOcupado(true);
+    setHash(undefined);
+    setPublicada(undefined);
+    setCanje(undefined);
+    setAviso("Preparando la transacción…");
+    try {
+      const firma = await preparar(estado.conexion);
+      setAviso("Confirmá la firma en tu billetera…");
+      const envio = await firmar(firma, estado.conexion);
+      if (envio.estado === "awaiting-merchant") {
+        setCanje(firma.id);
+        setAviso("Firmaste el canje. Compartí el enlace con el comercio para que lo confirme.");
+        return;
+      }
+      setHash(envio.hash);
+      setAviso("Transacción enviada. Esperando confirmación…");
+      const incluida = await esperarConfirmacion(envio.hash);
+      setAviso(incluida ? "Confirmada en Cardano." : "Enviada a Cardano. La confirmación sigue pendiente.");
+      if (incluida) setPublicada(envio.campana);
+      actualizar?.();
+    } catch (error) {
+      const detalle = error as { message?: string; info?: string; code?: number };
+      setAviso(detalle.code === 2 ? "Se canceló la firma en la billetera." :
+        detalle.info || detalle.message || "No se pudo completar la transacción.");
+    } finally {
+      pendiente.current = false;
+      setOcupado(false);
+    }
+  }
+
+  return {
+    aviso, hash, canje, publicada, ocupado,
+    iniciar: (id: string, operation: OperacionAdelanto, detalle: { amount?: string; receipt?: string } = {}) =>
+      ejecutar(({ direccion }) => adelantoApi("", { id, operation, address: direccion, ...detalle })),
+    publicar: (datos: Record<string, string>) =>
+      ejecutar(({ direccion }) => adelantoApi("", { ...datos, operation: "open", address: direccion })),
+    aceptar: (firma: FirmaAdelanto) => ejecutar(async () => firma),
+  };
+}
+
+export function EstadoTransaccion({ aviso, hash }: { aviso?: string; hash?: string }) {
+  if (!aviso && !hash) return null;
+  return (
+    <div role="status" className="break-all font-body-sm text-body-sm text-primary">
+      {aviso}
+      {hash && <p className="mt-space-xs font-mono text-xs">{hash}</p>}
+    </div>
+  );
+}

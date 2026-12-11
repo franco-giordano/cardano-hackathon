@@ -16,7 +16,7 @@ export * from "./settings.js";
 
 // The CIP-30 wallet a frontend connects (Lace, Eternl, ...). Re-exported so the
 // page uses the same copy of Mesh as the builders it hands the wallet to.
-export { BrowserWallet, type Wallet } from "@meshsdk/core";
+export { BrowserWallet, MeshWallet, TxBuilder, type BuiltTx, type Wallet } from "@meshsdk/core";
 
 export * from "./adelanto.js";
 export type {

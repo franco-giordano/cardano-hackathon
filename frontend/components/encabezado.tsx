@@ -46,13 +46,3 @@ export function Pagina({ children }: { children: React.ReactNode }) {
     </main>
   );
 }
-
-export function Pie() {
-  return (
-    <footer className="mt-auto w-full border-t border-primary-container bg-surface px-margin py-space-md">
-      <p className="mx-auto max-w-md font-body-sm text-body-sm text-on-surface-variant">
-        Comercios y montos de ejemplo. Versión de prueba.
-      </p>
-    </footer>
-  );
-}
