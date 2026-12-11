@@ -58,3 +58,8 @@ redeem txhash: _install
 
 clean:
     @rm -rf node_modules dist
+
+# Build, sign and submit Adelanto transactions using the configured chain.
+[positional-arguments]
+adelanto *args: _install
+    @npm run --silent adelanto -- "$@"

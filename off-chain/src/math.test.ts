@@ -8,7 +8,7 @@ import {
   paymentStep,
   protocolFee,
   type Rate,
-  vestingTotal,
+  merchantPayout,
 } from "./math.js";
 
 // Offline: the campaign arithmetic is pure. The worked example is Marta's café
@@ -71,12 +71,12 @@ describe("bonus", () => {
 describe("protocol fee", () => {
   it("takes 4 % of 2,000 and vests the other 1,920", () => {
     expect(protocolFee(2000n, 400n)).toBe(80n);
-    expect(vestingTotal(2000n, 400n)).toBe(1920n);
+    expect(merchantPayout(2000n, 400n)).toBe(1920n);
   });
 
   it("floors, in favour of the merchant", () => {
     expect(protocolFee(999n, 400n)).toBe(39n); // 39.96
-    expect(vestingTotal(999n, 400n)).toBe(960n);
+    expect(merchantPayout(999n, 400n)).toBe(960n);
   });
 
   it("splits the raise with nothing lost", () => {
@@ -84,7 +84,7 @@ describe("protocol fee", () => {
     for (let i = 0; i < 500; i++) {
       const raised = next(10n ** 15n);
       const feeBps = next(10_001n);
-      expect(protocolFee(raised, feeBps) + vestingTotal(raised, feeBps)).toBe(raised);
+      expect(protocolFee(raised, feeBps) + merchantPayout(raised, feeBps)).toBe(raised);
     }
   });
 

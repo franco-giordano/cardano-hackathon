@@ -32,6 +32,13 @@ const TRAZOS = {
     </>
   ),
   listo: <path d="m5 12.5 4.5 4.5L19 7.5" />,
+  // A padlock: something the shop cannot choose yet.
+  candado: (
+    <>
+      <path d="M6 11h12v9H6z" />
+      <path d="M8.500 11V8a3.500 3.500 0 0 1 7 0v3" />
+    </>
+  ),
 } as const;
 
 export type NombreIcono = keyof typeof TRAZOS;

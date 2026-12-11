@@ -1,6 +1,6 @@
 import type { Metadata } from "next";
 
-import { Encabezado, Pagina, Pie } from "@/components/encabezado";
+import { Encabezado, Pagina } from "@/components/encabezado";
 import { FormularioCampana } from "@/components/formulario-campana";
 
 export const metadata: Metadata = { title: "Crear campaña" };
@@ -18,9 +18,8 @@ export default function CrearCampana() {
             Tus clientes te adelantan la plata y vos les das un extra en consumo.
           </p>
         </section>
-        <FormularioCampana />
+        <FormularioCampana verificaciones={[]} />
       </Pagina>
-      <Pie />
     </>
   );
 }

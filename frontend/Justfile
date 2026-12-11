@@ -28,5 +28,10 @@ test: _install
 dev: _install
     npm run dev
 
+# Open the local storefront campaign on a running Yaci devnet.
+seed:
+    @mkdir -p .adelanto/devnet
+    @just -f ../off-chain/Justfile adelanto demo web ../frontend/.adelanto/devnet/cafe-lo-de-marta.json
+
 clean:
     @rm -rf node_modules .next

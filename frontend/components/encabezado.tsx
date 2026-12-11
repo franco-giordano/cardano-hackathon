@@ -5,7 +5,7 @@ import { BotonBilletera } from "./boton-billetera";
 import { Icono } from "./icono";
 import { Navegacion } from "./navegacion";
 
-/** The outlined label that names who is using a screen (a shop, the guardian). */
+/** The outlined label that names the shop whose screen this is. */
 export function Etiqueta({ children }: { children: React.ReactNode }) {
   return (
     <span className="inline-flex min-h-[40px] items-center border-2 border-primary-container px-space-md font-label-md text-label-md text-primary-container">
@@ -44,15 +44,5 @@ export function Pagina({ children }: { children: React.ReactNode }) {
     <main className="mx-auto flex w-full max-w-md flex-1 flex-col gap-space-lg px-margin py-space-lg">
       {children}
     </main>
-  );
-}
-
-export function Pie() {
-  return (
-    <footer className="mt-auto w-full border-t border-primary-container bg-surface px-margin py-space-md">
-      <p className="mx-auto max-w-md font-body-sm text-body-sm text-on-surface-variant">
-        Montos de referencia. Versión de prueba.
-      </p>
-    </footer>
   );
 }

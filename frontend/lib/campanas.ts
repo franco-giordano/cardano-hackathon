@@ -1,20 +1,30 @@
 import {
+  creditsFor,
   failedRefund,
-  frozenRefund,
+  merchantPayout,
   type Rate,
-  vestingTotal,
 } from "cardano-hackathon-off-chain/math";
+
+import type { Verificacion } from "./reputacion";
 
 // DEMO DATA. The screens read campaigns from here until the off-chain library
 // can read them from chain (one state UTxO per campaign). The shapes follow
 // the campaign datum, so swapping the source should not touch the screens.
-// Amounts are reference pesos, not on-chain units.
+// Amounts are reference pesos, not on-chain units. The shops are made up, and
+// so are the checks each one has passed.
 
-/** Raising → Active → Frozen, or Raising → Failed; no way back. */
-export type Estado = "juntando" | "activa" | "congelada" | "fallida";
+/** Raising → Active, or Raising → Failed; no way back. */
+export type Estado = "juntando" | "activa" | "fallida";
 
 /** The protocol fee, taken once when a campaign reaches its goal: 4 %. */
 export const COMISION_BPS = 400n;
+
+/**
+ * How buyers get their credits once the goal is reached: in equal parts, the
+ * first one right away and then one every `cadaSemanas` weeks. The shop picks
+ * both numbers.
+ */
+export type Entregas = { cantidad: number; cadaSemanas: number };
 
 export type Campana = {
   id: string;
@@ -32,20 +42,25 @@ export type Campana = {
   /** Days until the raise closes; 0 once it has. */
   diasRestantes: number;
   compradores: number;
-  /** Months over which the money is released to the shop. */
-  mesesLiberacion: number;
-  /** Months already released, once active. */
-  mesesTranscurridos: number;
-  /** What the shop has already collected of the released money. */
-  cobrado: bigint;
-  /** Credits the buyers still hold (`outstanding` in the datum). */
+  /** The checks the shop has passed; its level follows from them. */
+  verificaciones: Verificacion[];
+  /** The shop's Google reviews, or null when it has none. */
+  resenas: { estrellas: string; cantidad: number } | null;
+  entregas: Entregas;
+  /** Weeks since the campaign became active; 0 before that. */
+  semanasActiva: number;
+  /** Credits the buyers still hold, delivered or not (`outstanding` in the datum). */
   creditosEnCirculacion: bigint;
-  /** Refund pool of a frozen campaign (`pool` in the datum). */
-  pozo: bigint;
   estado: Estado;
 };
 
-const SIN_MOVIMIENTOS = { mesesTranscurridos: 0, cobrado: 0n, pozo: 0n };
+const IDENTIDAD_COMPLETA: Verificacion[] = [
+  "cuit",
+  "titular",
+  "responsable",
+  "local",
+  "redes",
+];
 
 export const CAMPANAS: Campana[] = [
   {
@@ -60,9 +75,11 @@ export const CAMPANAS: Campana[] = [
     recaudado: 1_340_000n,
     diasRestantes: 12,
     compradores: 38,
-    mesesLiberacion: 12,
+    verificaciones: [...IDENTIDAD_COMPLETA, "resenas"],
+    resenas: { estrellas: "4,7", cantidad: 318 },
+    entregas: { cantidad: 8, cadaSemanas: 1 },
+    semanasActiva: 0,
     creditosEnCirculacion: 1_675_000n,
-    ...SIN_MOVIMIENTOS,
     estado: "juntando",
   },
   {
@@ -72,14 +89,16 @@ export const CAMPANAS: Campana[] = [
     proposito: "Para cambiar el horno",
     foto: "/comercios/panaderia-la-espiga.jpg",
     fotoAlt: "El mostrador de Panadería La Espiga, lleno de pan y facturas",
-    tasa: { num: 120n, den: 100n },
+    tasa: { num: 130n, den: 100n },
     meta: 3_500_000n,
     recaudado: 820_000n,
     diasRestantes: 21,
     compradores: 17,
-    mesesLiberacion: 12,
-    creditosEnCirculacion: 984_000n,
-    ...SIN_MOVIMIENTOS,
+    verificaciones: ["cuit", "titular"],
+    resenas: { estrellas: "4,2", cantidad: 31 },
+    entregas: { cantidad: 4, cadaSemanas: 2 },
+    semanasActiva: 0,
+    creditosEnCirculacion: 1_066_000n,
     estado: "juntando",
   },
   {
@@ -94,11 +113,11 @@ export const CAMPANAS: Campana[] = [
     recaudado: 5_000_000n,
     diasRestantes: 0,
     compradores: 92,
-    mesesLiberacion: 12,
-    mesesTranscurridos: 6,
-    cobrado: 2_400_000n,
+    verificaciones: [...IDENTIDAD_COMPLETA, "resenas", "antiguedad", "cumplimiento"],
+    resenas: { estrellas: "4,8", cantidad: 640 },
+    entregas: { cantidad: 6, cadaSemanas: 4 },
+    semanasActiva: 10,
     creditosEnCirculacion: 3_900_000n,
-    pozo: 0n,
     estado: "activa",
   },
   {
@@ -108,16 +127,16 @@ export const CAMPANAS: Campana[] = [
     proposito: "Para ampliar el local",
     foto: "/comercios/libreria-el-gato-negro.jpg",
     fotoAlt: "Las estanterías de Librería El Gato Negro, del piso al techo",
-    tasa: { num: 120n, den: 100n },
+    tasa: { num: 125n, den: 100n },
     meta: 1_500_000n,
     recaudado: 1_500_000n,
     diasRestantes: 0,
     compradores: 54,
-    mesesLiberacion: 12,
-    mesesTranscurridos: 4,
-    cobrado: 360_000n,
+    verificaciones: ["cuit", "titular", "local", "resenas"],
+    resenas: { estrellas: "4,6", cantidad: 127 },
+    entregas: { cantidad: 8, cadaSemanas: 1 },
+    semanasActiva: 3,
     creditosEnCirculacion: 1_550_000n,
-    pozo: 0n,
     estado: "activa",
   },
   {
@@ -132,12 +151,12 @@ export const CAMPANAS: Campana[] = [
     recaudado: 2_000_000n,
     diasRestantes: 0,
     compradores: 47,
-    mesesLiberacion: 12,
-    mesesTranscurridos: 8,
-    cobrado: 800_000n,
+    verificaciones: ["cuit"],
+    resenas: null,
+    entregas: { cantidad: 4, cadaSemanas: 2 },
+    semanasActiva: 5,
     creditosEnCirculacion: 1_500_000n,
-    pozo: 480_000n,
-    estado: "congelada",
+    estado: "activa",
   },
   {
     id: "heladeria-don-tito",
@@ -151,9 +170,11 @@ export const CAMPANAS: Campana[] = [
     recaudado: 610_000n,
     diasRestantes: 0,
     compradores: 21,
-    mesesLiberacion: 12,
+    verificaciones: ["cuit", "titular", "local", "resenas"],
+    resenas: { estrellas: "4,5", cantidad: 203 },
+    entregas: { cantidad: 8, cadaSemanas: 1 },
+    semanasActiva: 0,
     creditosEnCirculacion: 762_500n,
-    ...SIN_MOVIMIENTOS,
     estado: "fallida",
   },
 ];
@@ -172,48 +193,97 @@ export function porcentajeRecaudado(campana: Campana): number {
   return Math.min(porcentaje, 100);
 }
 
+/** What the shop gets, all at once, when the goal is reached. */
+export function pagoAlComercio(campana: Campana): bigint {
+  return merchantPayout(campana.recaudado, COMISION_BPS);
+}
+
+/** "8 entregas, una por semana" */
+export function describirEntregas({ cantidad, cadaSemanas }: Entregas): string {
+  const ritmo = cadaSemanas === 1 ? "una por semana" : `una cada ${cadaSemanas} semanas`;
+  return `${cantidad} entregas, ${ritmo}`;
+}
+
+/** "1 semana", "3 semanas" */
+export function semanas(cantidad: number): string {
+  return cantidad === 1 ? "1 semana" : `${cantidad} semanas`;
+}
+
+/** How many deliveries an active campaign has made so far. */
+export function entregasHechas(campana: Campana): number {
+  if (campana.estado !== "activa") return 0;
+  const { cantidad, cadaSemanas } = campana.entregas;
+  return Math.min(cantidad, Math.floor(campana.semanasActiva / cadaSemanas) + 1);
+}
+
+/** Weeks until the next delivery, or null when none is left. */
+export function semanasParaProxima(campana: Campana): number | null {
+  if (campana.estado !== "activa") return null;
+  const { cantidad, cadaSemanas } = campana.entregas;
+  if (entregasHechas(campana) >= cantidad) return null;
+  return cadaSemanas - (campana.semanasActiva % cadaSemanas);
+}
+
+/** Of `creditos` bought, how many the first `hechas` deliveries hand over. */
+function entregado(creditos: bigint, hechas: number, cantidad: number): bigint {
+  return (creditos * BigInt(hechas)) / BigInt(cantidad);
+}
+
 /**
- * Where the raised money of an active or frozen campaign stands: what went
- * into the release schedule, how much of it has been released so far, how much
- * is still locked, and what the shop can collect right now.
+ * Where a batch of credits bought in a campaign stands: what has been
+ * delivered so far, what is still to come, and how much the next delivery
+ * brings.
  */
-export function liberacion(campana: Campana): {
-  total: bigint;
-  liberado: bigint;
-  faltaLiberar: bigint;
-  paraCobrar: bigint;
-  /** Released share, 0 to 100. */
-  porcentaje: number;
+export function reparto(
+  campana: Campana,
+  creditos: bigint,
+): { entregados: bigint; porEntregar: bigint; proxima: bigint } {
+  const { cantidad } = campana.entregas;
+  const hechas = entregasHechas(campana);
+  const entregados = entregado(creditos, hechas, cantidad);
+  const proxima =
+    hechas < cantidad ? entregado(creditos, hechas + 1, cantidad) - entregados : 0n;
+  return { entregados, porEntregar: creditos - entregados, proxima };
+}
+
+/**
+ * What an active campaign's shop owes in credits: what the buyers still hold,
+ * how much of it they can spend today, and how much reaches them later.
+ */
+export function deuda(campana: Campana): {
+  enCirculacion: bigint;
+  canjeables: bigint;
+  porEntregar: bigint;
+  proxima: bigint;
 } {
-  const total = vestingTotal(campana.recaudado, COMISION_BPS);
-  const meses = BigInt(Math.min(campana.mesesTranscurridos, campana.mesesLiberacion));
-  const liberado = (total * meses) / BigInt(campana.mesesLiberacion);
-  const paraCobrar = liberado > campana.cobrado ? liberado - campana.cobrado : 0n;
+  const vendidos = creditsFor(campana.recaudado, campana.tasa);
+  const { entregados, porEntregar, proxima } = reparto(campana, vendidos);
+  const canjeados = vendidos - campana.creditosEnCirculacion;
   return {
-    total,
-    liberado,
-    faltaLiberar: total - liberado,
-    paraCobrar,
-    porcentaje: total === 0n ? 0 : Number((liberado * 100n) / total),
+    enCirculacion: campana.creditosEnCirculacion,
+    canjeables: entregados - canjeados,
+    porEntregar,
+    proxima,
   };
 }
 
-/** Credits one buyer holds in a campaign. */
-export type Tenencia = { campanaId: string; creditos: bigint };
+/** What one buyer bought in a campaign, and how much of it was already spent. */
+export type Tenencia = { campanaId: string; creditos: bigint; canjeados: bigint };
 
 /** The connected buyer's credits, until they are read from the wallet. */
 export const MIS_TENENCIAS: Tenencia[] = [
-  { campanaId: "libreria-el-gato-negro", creditos: 12_500n },
-  { campanaId: "cafe-lo-de-marta", creditos: 6_000n },
-  { campanaId: "pizzeria-la-nonna", creditos: 5_000n },
-  { campanaId: "heladeria-don-tito", creditos: 3_000n },
+  { campanaId: "libreria-el-gato-negro", creditos: 12_500n, canjeados: 2_500n },
+  { campanaId: "cafe-lo-de-marta", creditos: 6_000n, canjeados: 0n },
+  { campanaId: "pizzeria-la-nonna", creditos: 5_000n, canjeados: 1_250n },
+  { campanaId: "heladeria-don-tito", creditos: 3_000n, canjeados: 0n },
 ];
 
-/** What burning `creditos` returns today, in a frozen or failed campaign. */
+/** What a buyer can spend today: delivered so far, minus what was spent. */
+export function paraUsar(campana: Campana, tenencia: Tenencia): bigint {
+  return reparto(campana, tenencia.creditos).entregados - tenencia.canjeados;
+}
+
+/** What burning `creditos` returns in a campaign that missed its goal. */
 export function reembolso(campana: Campana, creditos: bigint): bigint {
-  if (campana.estado === "fallida") return failedRefund(creditos, campana.tasa);
-  if (campana.estado === "congelada") {
-    return frozenRefund(creditos, campana.pozo, campana.creditosEnCirculacion);
-  }
-  return 0n;
+  return campana.estado === "fallida" ? failedRefund(creditos, campana.tasa) : 0n;
 }

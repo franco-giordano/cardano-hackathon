@@ -1,18 +1,16 @@
+"use client";
+
 import Image from "next/image";
 import Link from "next/link";
-import { bonusBps } from "cardano-hackathon-off-chain/math";
 
 import { BarraMeta, Sello } from "@/components/barras";
-import { Encabezado, Pagina, Pie } from "@/components/encabezado";
-import { type Campana, CAMPANAS, porcentajeRecaudado } from "@/lib/campanas";
-import { pesos, porcentaje } from "@/lib/formato";
+import { useCampanasEnRed } from "@/components/adelanto-en-red";
+import { Encabezado, Pagina } from "@/components/encabezado";
+import { mostrarAda, type CampanaEnRed } from "@/lib/adelanto-live";
+import { porcentaje } from "@/lib/formato";
 
-function plazo(campana: Campana): string {
-  return campana.diasRestantes === 1 ? "Falta 1 día" : `Faltan ${campana.diasRestantes} días`;
-}
-
-function Tarjeta({ campana, primera }: { campana: Campana; primera: boolean }) {
-  const avance = porcentajeRecaudado(campana);
+function Tarjeta({ campana, primera }: { campana: CampanaEnRed; primera: boolean }) {
+  const avance = Number(BigInt(campana.recaudado) * 100n / BigInt(campana.meta));
   return (
     <Link
       href={`/campana/${campana.id}`}
@@ -34,31 +32,19 @@ function Tarjeta({ campana, primera }: { campana: Campana; primera: boolean }) {
       <div className="flex flex-col gap-space-sm p-space-md">
         <div className="flex items-baseline justify-between gap-space-sm">
           <h2 className="font-headline-md text-headline-md text-primary">{campana.comercio}</h2>
-          <span className="shrink-0 font-label-md text-label-md text-primary-container">
-            {campana.barrio}
-          </span>
+          <span className="shrink-0 font-label-md text-label-md text-primary-container">{campana.barrio}</span>
         </div>
         <p>{campana.proposito}</p>
-        <div className="pt-space-xs">
-          <BarraMeta porcentaje={avance} />
-          <div className="mt-space-xs flex items-center justify-between font-body-sm text-body-sm text-on-surface-variant tabular-nums">
-            <span>
-              {pesos(campana.recaudado)} de {pesos(campana.meta)}
-            </span>
-            <span>{avance} %</span>
-          </div>
+        <BarraMeta porcentaje={avance} />
+        <div className="flex items-center justify-between font-body-sm text-body-sm text-on-surface-variant">
+          <span>{mostrarAda(campana.recaudado)} de {mostrarAda(campana.meta)}</span>
+          <span>{avance} %</span>
         </div>
         <div className="mt-space-xs flex items-center justify-between gap-space-sm border-t border-primary-container pt-space-sm">
-          <span className="font-headline-md text-headline-md text-stamp-red tabular-nums">
-            {porcentaje(bonusBps(campana.tasa))} % más
+          <span className="font-headline-md text-headline-md text-stamp-red">
+            {porcentaje(BigInt(campana.tasaBps))} % más
           </span>
-          {campana.estado === "juntando" ? (
-            <span className="font-label-md text-label-md text-on-surface-variant">
-              {plazo(campana)}
-            </span>
-          ) : (
-            <Sello>Meta cumplida</Sello>
-          )}
+          <Sello>{campana.aporteDisponible ? "Abierta" : "Cerrada"}</Sello>
         </div>
       </div>
     </Link>
@@ -66,32 +52,24 @@ function Tarjeta({ campana, primera }: { campana: Campana; primera: boolean }) {
 }
 
 export default function Explorar() {
-  // Open raises first, then the ones that already made it; closed and failed
-  // campaigns only show up for those who hold their credits.
-  const campanas = [
-    ...CAMPANAS.filter((c) => c.estado === "juntando"),
-    ...CAMPANAS.filter((c) => c.estado === "activa"),
-  ];
+  const { datos, cargando, error, actualizar } = useCampanasEnRed();
+  const campanas = datos?.campanas.filter((c) => c.estado === "fundraising");
   return (
     <>
       <Encabezado />
       <Pagina>
         <section className="flex flex-col gap-space-sm">
-          <h1 className="font-display-lg-mobile text-display-lg-mobile text-primary">
-            Comercios de tu barrio
-          </h1>
-          <p className="text-on-surface-variant">
-            Comprá créditos hoy y llevate más. Si el comercio cierra, lo que no
-            se le liberó vuelve a vos.
-          </p>
+          <h1 className="font-display-lg-mobile text-display-lg-mobile text-primary">Comercios de tu barrio</h1>
+          <p className="text-on-surface-variant">Comprá créditos hoy y llevate más en los comercios del barrio.</p>
+          {datos && <p className="font-label-md text-primary-container">{datos.red.nombre}</p>}
         </section>
         <section aria-label="Campañas abiertas" className="flex flex-col gap-gutter">
-          {campanas.map((campana, i) => (
-            <Tarjeta key={campana.id} campana={campana} primera={i === 0} />
-          ))}
+          {cargando && <p role="status">Cargando campañas…</p>}
+          {error && <p role="alert">{error} <button type="button" className="underline" onClick={actualizar}>Reintentar</button></p>}
+          {campanas?.length === 0 && <p>No hay campañas abiertas en esta red.</p>}
+          {campanas?.map((campana, i) => <Tarjeta key={campana.id} campana={campana} primera={i === 0} />)}
         </section>
       </Pagina>
-      <Pie />
     </>
   );
 }

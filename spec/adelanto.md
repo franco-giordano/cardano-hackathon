@@ -107,5 +107,24 @@ the seller's signature and returns its value. A marketplace delisting does
 not spend the listing.
 
 Campaign state updates serialize contributions, settlement, cancellation,
-deliveries and redemptions. Off-chain transaction construction, submission
-and retry for the delivery job are deferred.
+deliveries and redemptions. The [MeshJS CLI](../off-chain/README.md)
+constructs and submits these transactions. Delivery is initiated manually in
+the CLI. A scheduled delivery job and its retry policy are deferred.
+
+## Flujo web
+
+La web carga el catálogo a partir de despliegues registrados para la red
+configurada y consulta su estado en el indexador. Las descripciones de comercios
+se guardan fuera de la cadena. El formulario de aporte muestra ADA y usa las
+condiciones que figuran en el estado on-chain. El titular firma en su billetera
+CIP-30. El recibo aparece en Mis créditos después de la confirmación.
+
+Una campaña puede liquidarse desde la web al vencer su plazo. El titular puede
+emitir las entregas habilitadas de sus recibos y solicitar el canje de créditos
+emitidos. El canje se envía cuando el titular y el comercio han firmado la
+misma transacción. La plataforma sigue controlando la cancelación y los
+reembolsos mediante las reglas descritas arriba.
+
+En el devnet local la aprobación de apertura se firma con una cuenta de prueba
+de la plataforma. En las redes públicas, el catálogo incorpora los despliegues
+aprobados y abiertos por la plataforma y el comercio.

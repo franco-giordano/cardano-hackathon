@@ -1,79 +1,42 @@
-import type { Metadata } from "next";
-import Link from "next/link";
-import { notFound } from "next/navigation";
+"use client";
+
 import { Suspense } from "react";
+import { useParams } from "next/navigation";
 
-import { Encabezado, Pagina, Pie } from "@/components/encabezado";
-import { Icono } from "@/components/icono";
+import { useCampanasEnRed } from "@/components/adelanto-en-red";
+import { useBilletera } from "@/components/billetera-contexto";
+import { Encabezado, Pagina } from "@/components/encabezado";
 import { ValeCanje } from "@/components/vale-canje";
-import { buscarCampana, MIS_TENENCIAS } from "@/lib/campanas";
-import { pesos } from "@/lib/formato";
 
-/** The buyer's credits in an active campaign, or undefined if there are none. */
-function tenenciaCanjeable(id: string) {
-  const tenencia = MIS_TENENCIAS.find((t) => t.campanaId === id);
-  const campana = buscarCampana(id);
-  if (!tenencia || !campana || campana.estado !== "activa") return undefined;
-  return { campana, creditos: tenencia.creditos };
-}
-
-export function generateStaticParams() {
-  return MIS_TENENCIAS.filter((t) => tenenciaCanjeable(t.campanaId)).map((t) => ({
-    id: t.campanaId,
-  }));
-}
-
-export async function generateMetadata({
-  params,
-}: PageProps<"/canjear/[id]">): Promise<Metadata> {
-  const tenencia = tenenciaCanjeable((await params).id);
-  return tenencia ? { title: `Canjear en ${tenencia.campana.comercio}` } : {};
-}
-
-// The shop depends on the address, so it streams in behind the header.
-export default function Canjear({ params }: PageProps<"/canjear/[id]">) {
+function CanjearDesdeRuta() {
+  const { id } = useParams<{ id: string }>();
+  const { estado } = useBilletera();
+  const { datos, cargando, error } = useCampanasEnRed(id, true);
+  const campana = datos?.campanas[0];
   return (
     <>
-      <Encabezado />
-      <Suspense
-        fallback={
-          <Pagina>
-            <p className="text-on-surface-variant">Cargando tus créditos…</p>
-          </Pagina>
-        }
-      >
-        {params.then(({ id }) => (
-          <Contenido id={id} />
-        ))}
-      </Suspense>
-      <Pie />
+        <h1 className="font-display-lg-mobile text-display-lg-mobile text-primary">
+          {campana ? `Canjear en ${campana.comercio}` : "Canjear créditos"}
+        </h1>
+        {estado.paso !== "conectada" ? <p>Conectá la billetera que tiene los créditos.</p> :
+          cargando ? <p role="status">Consultando tus créditos…</p> :
+          error ? <p role="alert">{error}</p> :
+          campana && BigInt(campana.saldo) > 0n
+            ? <ValeCanje key={campana.id} campanaId={campana.id} creditos={BigInt(campana.saldo)} />
+            : <p>Todavía no tenés créditos disponibles para canjear en este comercio.</p>}
     </>
   );
 }
 
-function Contenido({ id }: { id: string }) {
-  const tenencia = tenenciaCanjeable(id);
-  if (!tenencia) notFound();
-  const { campana, creditos } = tenencia;
-
+export default function Canjear() {
   return (
-    <Pagina>
-      <Link
-        href="/mis-creditos"
-        className="flex items-center gap-space-xs self-start font-label-lg text-label-lg text-primary-container"
-      >
-        <Icono nombre="volver" />
-        Volver
-      </Link>
-      <section className="flex flex-col gap-space-xs">
-        <h1 className="font-headline-lg text-headline-lg text-primary">
-          Canjear en {campana.comercio}
-        </h1>
-        <p className="text-on-surface-variant tabular-nums">
-          Tenés {pesos(creditos)} en créditos
-        </p>
-      </section>
-      <ValeCanje campanaId={campana.id} creditos={creditos} />
-    </Pagina>
+    <>
+      <Encabezado />
+      <Pagina>
+        <Suspense fallback={<p role="status">Cargando tus créditos…</p>}>
+          <CanjearDesdeRuta />
+        </Suspense>
+      </Pagina>
+    </>
   );
 }
