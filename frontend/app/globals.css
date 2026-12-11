@@ -1,0 +1,123 @@
+@import "tailwindcss";
+
+/*
+ * Adelanto looks like the receipt book of a neighbourhood shop: blue ink on
+ * white paper, a yellow duplicate sheet, a red numbering stamp, a green rubber
+ * stamp. One light theme; paper has no dark mode.
+ *
+ * The tokens are the "Talonario Porteño" design system of the Stitch project
+ * the screens were designed in, under the same names, so a screen's markup
+ * ports over with its classes unchanged.
+ */
+@theme {
+  /* Ink and paper */
+  --color-primary: #001772;
+  --color-on-primary: #ffffff;
+  --color-primary-container: #1b2f8f;
+  --color-on-primary-container: #8d9eff;
+  --color-primary-fixed: #dee0ff;
+  --color-surface: #f7f9fd;
+  --color-surface-container-lowest: #ffffff;
+  --color-surface-container-low: #f2f4f8;
+  --color-surface-container: #eceef2;
+  --color-surface-container-high: #e6e8ec;
+  --color-surface-variant: #e0e3e6;
+  --color-on-surface: #181c1f;
+  --color-on-surface-variant: #454652;
+  --color-outline: #757683;
+  --color-outline-variant: #c5c5d4;
+  /* The yellow duplicate sheet */
+  --color-secondary: #6d5e00;
+  --color-secondary-container: #fbe36a;
+  --color-on-secondary-container: #746400;
+  --color-on-secondary-fixed: #211b00;
+  /* Stamps: red for the amount that matters, green for protection */
+  --color-stamp-red: #d0242b;
+  --color-stamp-green: #17774c;
+  --color-error: #ba1a1a;
+  --color-error-container: #ffdad6;
+  --color-on-error-container: #93000a;
+
+  --spacing-space-xs: 0.25rem;
+  --spacing-space-sm: 0.5rem;
+  --spacing-space-md: 1rem;
+  --spacing-space-lg: 1.5rem;
+  --spacing-space-xl: 2rem;
+  --spacing-gutter: 1rem;
+  --spacing-margin: 1.25rem;
+
+  --font-display-lg: var(--font-bricolage), system-ui, sans-serif;
+  --font-display-lg-mobile: var(--font-bricolage), system-ui, sans-serif;
+  --font-headline-lg: var(--font-bricolage), system-ui, sans-serif;
+  --font-headline-md: var(--font-bricolage), system-ui, sans-serif;
+  --font-headline-sm: var(--font-bricolage), system-ui, sans-serif;
+  --font-body-lg: var(--font-open-sans), system-ui, sans-serif;
+  --font-body-md: var(--font-open-sans), system-ui, sans-serif;
+  --font-body-sm: var(--font-open-sans), system-ui, sans-serif;
+  --font-label-lg: var(--font-open-sans), system-ui, sans-serif;
+  --font-label-md: var(--font-open-sans), system-ui, sans-serif;
+  --font-label-sm: var(--font-open-sans), system-ui, sans-serif;
+
+  --text-display-lg: 40px;
+  --text-display-lg--line-height: 46px;
+  --text-display-lg--letter-spacing: -0.02em;
+  --text-display-lg--font-weight: 700;
+  --text-display-lg-mobile: 32px;
+  --text-display-lg-mobile--line-height: 38px;
+  --text-display-lg-mobile--letter-spacing: -0.02em;
+  --text-display-lg-mobile--font-weight: 700;
+  --text-headline-lg: 32px;
+  --text-headline-lg--line-height: 38px;
+  --text-headline-lg--letter-spacing: -0.01em;
+  --text-headline-lg--font-weight: 700;
+  --text-headline-md: 24px;
+  --text-headline-md--line-height: 30px;
+  --text-headline-md--letter-spacing: -0.01em;
+  --text-headline-md--font-weight: 600;
+  --text-headline-sm: 20px;
+  --text-headline-sm--line-height: 26px;
+  --text-headline-sm--font-weight: 600;
+  --text-body-lg: 18px;
+  --text-body-lg--line-height: 28px;
+  --text-body-lg--font-weight: 400;
+  --text-body-md: 16px;
+  --text-body-md--line-height: 24px;
+  --text-body-md--font-weight: 400;
+  --text-body-sm: 14px;
+  --text-body-sm--line-height: 20px;
+  --text-body-sm--font-weight: 400;
+  --text-label-lg: 16px;
+  --text-label-lg--line-height: 20px;
+  --text-label-lg--font-weight: 600;
+  --text-label-md: 14px;
+  --text-label-md--line-height: 18px;
+  --text-label-md--font-weight: 600;
+  --text-label-sm: 12px;
+  --text-label-sm--line-height: 16px;
+  --text-label-sm--font-weight: 600;
+}
+
+:focus-visible {
+  outline: 3px solid var(--color-primary-container);
+  outline-offset: 2px;
+}
+
+/* The torn bottom edge of a sheet pulled out of the receipt book. */
+.torn-edge-bottom {
+  position: relative;
+}
+
+.torn-edge-bottom::after {
+  content: "";
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: -8px;
+  height: 8px;
+  background-image:
+    linear-gradient(135deg, var(--color-secondary-container) 50%, transparent 50%),
+    linear-gradient(225deg, var(--color-secondary-container) 50%, transparent 50%);
+  background-position: top left;
+  background-size: 16px 8px;
+  background-repeat: repeat-x;
+}
