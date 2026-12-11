@@ -41,22 +41,23 @@ people buy "créditos" with "plata", they never see a token or an address.
 - `components/` — shared pieces. `billetera-contexto.tsx` holds the wallet
   connection for every screen; `accion.tsx` is the button behind every
   transaction; `vale-*.tsx` are the yellow voucher forms.
-- `lib/campanas.ts` — **demo data**. The screens read campaigns and the buyer's
-  credits from here until the off-chain library reads them from chain; its
-  shapes follow the campaign datum.
+- `lib/campanas.ts` — **demo data** for the campaign screens and the buyer's
+  credit balances.
 - `lib/reputacion.ts` — the reputation levels, the checks behind them and the
   least extra each level has to give. The checks every demo shop has passed
   are made up; nothing verifies them yet.
 - `lib/formato.ts` — how amounts are written on screen.
 
-Every amount on screen comes from `cardano-hackathon-off-chain/math`, the same
-arithmetic the validator checks. Mesh is several megabytes, so only the wallet
-connection loads it, with a dynamic `import()` after the page is up.
+The prototype uses the pure helpers in `cardano-hackathon-off-chain/math`.
+Only the wallet connection loads Mesh, with a dynamic `import()` after the page
+is up.
 
-## What is not wired yet
+## Prototype and live CLI
 
-The buttons that send a transaction (buy, redeem, refund, publish) go through
-`BotonAccion` and, for now, only explain that the action is not live. Each becomes a call to the matching builder of the off-chain library.
+The campaign screens use demo data and their transaction buttons display a
+status message. The [Adelanto CLI](../off-chain/README.md) exercises the
+current contract on Yaci DevKit with real transactions. The current contract
+settles at the deadline and treats the fundraising target as informational.
 
 ## Working on it
 

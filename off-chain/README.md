@@ -1,0 +1,82 @@
+# Adelanto CLI
+
+The CLI reads and submits Adelanto transactions through MeshJS. It uses the
+CIP-57 blueprint built from the Aiken contracts and queries the configured
+indexer for live campaign state, receipts, offers and credit balances.
+
+## Run it on a local chain
+
+From the repository root, build the blueprint and start Yaci DevKit:
+
+```sh
+just build-on-chain
+just -f devnet/Justfile dev
+```
+
+In another terminal, run either flow:
+
+```sh
+just -f off-chain/Justfile adelanto demo settle
+just -f off-chain/Justfile adelanto demo cancel
+```
+
+Each run generates distinct platform, merchant and buyer wallets and funds
+them with the devnet faucet. The commands submit actual transactions to the
+local Cardano node and print their transaction hashes. The settlement flow
+raises 20 ADA against a 100 ADA target, waits for the deadline, pays the
+merchant, delivers the first installment and redeems part of it. The
+cancellation flow returns the buyer's principal and receipt deposit.
+
+The devnet task writes the connection into the root `.env`. With
+`INDEXER_URL` blank, manual commands use the configured public provider and
+network. For Preview, set `CARDANO_NETWORK=preview` and `DEMETER_API_KEY`, and
+use Preview-funded wallets.
+
+## Run each transaction yourself
+
+For manual transactions, supply `PLATFORM_MNEMONIC`, `MERCHANT_MNEMONIC`
+and `BUYER_MNEMONIC` through the shell or `off-chain/.env.local` as needed.
+The local wallet command can fund each address through Yaci's faucet. Give
+each wallet at least two ADA UTxOs so it can pay and provide collateral.
+
+```sh
+just -f off-chain/Justfile adelanto wallet platform 100
+just -f off-chain/Justfile adelanto wallet platform 10
+just -f off-chain/Justfile adelanto wallet merchant 100
+just -f off-chain/Justfile adelanto wallet merchant 10
+just -f off-chain/Justfile adelanto wallet buyer 100
+just -f off-chain/Justfile adelanto wallet buyer 10
+
+just -f off-chain/Justfile adelanto settings-init /tmp/adelanto-settings.json 400 5000
+just -f off-chain/Justfile adelanto prepare /tmp/adelanto-settings.json /tmp/adelanto-campaign.json
+just -f off-chain/Justfile adelanto open /tmp/adelanto-campaign.json '<future UTC ISO timestamp>' 100000000 2500 2 60 0
+just -f off-chain/Justfile adelanto contribute /tmp/adelanto-campaign.json 20000000
+just -f off-chain/Justfile adelanto show /tmp/adelanto-campaign.json
+```
+
+At the deadline, use `settle`. Then use `deliver` with the current receipt's
+`txhash#index` from `show`. Delivering consumes the receipt and gives any
+remaining entitlement a new reference. `show` also accepts a payment address
+to show that holder's issued balance and receipts. Use `cancel` before
+settlement to refund all buyers atomically. See `adelanto --help` for redemption,
+transfers and marketplace commands. Amounts are in lovelace and atomic credit
+units. For a tagged payment below the ledger's minimum output value, the
+transaction payer covers the difference in ADA. Deployment files hold public
+output references and are specific to a chain. Open the prepared campaign
+before spending its selected merchant input in another transaction.
+
+The platform approves the final campaign terms by signing the same opening
+transaction as the merchant. For local manual testing, the single `open`
+command has access to both role wallets. The library returns an unsigned
+transaction for deployments that collect the signatures separately. Merchant
+reputation checks and any bonus floor belong to the platform's approval
+process. The contract's Settings still supplies the fee, treasury and bonus
+ceiling. The CLI commands for delivery and settlement use the platform wallet
+to pay the fee. The contract permits any funded submitter for those actions.
+
+Run the integration suite on a fresh Yaci chain with:
+
+```sh
+just build-on-chain
+CARDANO_INIT_REQUIRE_DEVNET=1 just test-integration
+```

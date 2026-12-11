@@ -1,0 +1,139 @@
+import { config as loadDotenv } from "dotenv";
+import { type BuiltTx, MeshWallet, YaciProvider } from "@meshsdk/core";
+import { expect, it } from "vitest";
+
+import { creditSchedule, maxCampaignReceipts } from "./adelanto-data.js";
+import { launchAdelantoSettings, paymentKey, prepareAdelantoCampaign } from "./adelanto.js";
+import { hasBundledBlueprint } from "./contract.js";
+import { resolveNetwork, waitForTx, waitUntil } from "./node.js";
+import { chainTime } from "./settings.js";
+
+loadDotenv({ path: "../.env" });
+const url = process.env.INDEXER_URL?.trim();
+const required = Boolean(process.env.CARDANO_INIT_REQUIRE_DEVNET);
+const live = Boolean(url && (hasBundledBlueprint() || required));
+
+it.runIf(live)("settles, delivers, sells, redeems and cancels Adelanto campaigns on Yaci", async () => {
+  if (!hasBundledBlueprint()) throw new Error("Build the on-chain blueprint before running the Adelanto integration test");
+  const adminUrl = process.env.YACI_ADMIN_URL?.trim();
+  if (!adminUrl) throw new Error("The Adelanto integration test needs the Yaci faucet in YACI_ADMIN_URL");
+  const provider = new YaciProvider(url!, adminUrl);
+  const createWallet = async () => {
+    const wallet = new MeshWallet({
+      networkId: 0, fetcher: provider, submitter: provider,
+      key: { type: "mnemonic", words: MeshWallet.brew() as string[] },
+    });
+    await wallet.init();
+    const address = await wallet.getChangeAddress();
+    await provider.addressTopup(address, "10");
+    await provider.addressTopup(address, "500");
+    return { wallet, address, key: paymentKey(address) };
+  };
+  // Serialize faucet transactions against its shared funds.
+  const platform = await createWallet();
+  const merchant = await createWallet();
+  const buyer = await createWallet();
+  const secondBuyer = await createWallet();
+  const network = await resolveNetwork({
+    network: "preview", networkId: 0,
+    provider: { kind: "yaci", url: url!, adminUrl },
+  }, provider);
+  const connection = { provider, network };
+
+  async function submit(built: BuiltTx, signers?: MeshWallet[]): Promise<void> {
+    await built.sign(signers ? { signers } : undefined);
+    await built.submit();
+    await waitForTx(provider, built.txHash);
+  }
+
+  const settings = await launchAdelantoSettings(connection, platform.wallet, {
+    feeBps: 400n, maxBonusBps: 5000n, paused: false, treasury: platform.address,
+  }, 60_000);
+  await submit(settings.built);
+
+  async function open(installments: number, closesIn: number) {
+    const { built, campaign } = await prepareAdelantoCampaign(
+      connection, settings.deployment, platform.wallet, merchant.wallet, 60_000,
+    );
+    await submit(built);
+    const deadline = await chainTime(provider) + closesIn;
+    const opening = await campaign.open(merchant.wallet, {
+      payout: merchant.address, target: 100_000_000n, cap: null, deadline,
+      bonusBps: 2500n, installments, intervalMs: 15_000, firstDelayMs: 5_000, reserve: 3_000_000n,
+    });
+    await opening.sign({ signers: merchant.wallet });
+    expect(opening.missing.map((k) => k.keyHash)).toEqual([platform.key]);
+    expect(opening.signedTx).toBeUndefined();
+    await submit(opening, [platform.wallet]);
+    return { campaign, deadline };
+  }
+
+  const { campaign, deadline } = await open(2, 40_000);
+  await submit(await campaign.contribute(buyer.wallet, 20_000_000n));
+  expect(await campaign.readCreditBalance(buyer.address)).toBe(0n);
+  expect((await campaign.readState())?.datum.escrow).toBe(20_000_000n);
+  expect((await campaign.readReceipts())[0].datum).toEqual({
+    buyer: buyer.key, principal: 20_000_000n, claimed: 0n,
+  });
+  await expect(campaign.settle(platform.wallet)).rejects.toThrow("deadline");
+  await waitUntil(provider, deadline);
+  const settlement = await campaign.settle(platform.wallet);
+  await submit(settlement);
+  const settlementUtxos = await provider.fetchUTxOs(settlement.txHash);
+  expect(settlementUtxos).toEqual(expect.arrayContaining([
+    expect.objectContaining({ output: expect.objectContaining({
+      address: merchant.address, amount: [expect.objectContaining({ unit: "lovelace", quantity: "19200000" })],
+    }) }),
+  ]));
+  const state = (await campaign.readState())!.datum;
+  expect(state.status.kind).toBe("settled");
+  const receipt = (await campaign.readReceipts())[0];
+  const next = creditSchedule(state, receipt.datum, deadline - 1).nextUnlock!;
+  await waitUntil(provider, next);
+  await submit(await campaign.deliver(platform.wallet, receipt.utxo.input));
+  const remaining = (await campaign.readReceipts())[0];
+  expect(remaining.datum.claimed).toBe(12_500_000n);
+  expect(await campaign.readCreditBalance(buyer.address)).toBe(12_500_000n);
+  await waitUntil(provider, next + state.terms.intervalMs);
+  await submit(await campaign.deliver(platform.wallet, remaining.utxo.input));
+  expect(await campaign.readReceipts()).toHaveLength(0);
+  expect(await campaign.readCreditBalance(buyer.address)).toBe(25_000_000n);
+  await submit(await campaign.transfer(buyer.wallet, secondBuyer.address, 1_000_000n));
+  await submit(await campaign.list(buyer.wallet, 3_000_000n, 2_000_000n));
+  const [{ utxo: offer }] = await campaign.readOffers();
+  await submit(await campaign.buyOffer(secondBuyer.wallet, offer.input));
+  await submit(await campaign.list(buyer.wallet, 2_000_000n, 1_000_000n));
+  const [{ utxo: toWithdraw }] = await campaign.readOffers();
+  await submit(await campaign.withdrawOffer(buyer.wallet, toWithdraw.input));
+  const redemption = await campaign.redeem(secondBuyer.wallet, 4_000_000n);
+  await redemption.sign({ signers: secondBuyer.wallet });
+  expect(redemption.missing.map((k) => k.keyHash)).toEqual([merchant.key]);
+  await submit(redemption, [merchant.wallet]);
+  expect(await campaign.readOffers()).toHaveLength(0);
+  expect(await campaign.readCreditBalance(secondBuyer.address)).toBe(0n);
+
+  const { campaign: cancelled } = await open(1, 120_000);
+  const contributions = Array.from({ length: maxCampaignReceipts }, (_, index) => ({
+    holder: index % 2 === 0 ? buyer : secondBuyer,
+    principal: BigInt(7 + index) * 1_000_000n,
+  }));
+  for (const { holder, principal } of contributions) {
+    await submit(await cancelled.contribute(holder.wallet, principal));
+  }
+  await expect(cancelled.contribute(buyer.wallet, 1_000_000n)).rejects.toThrow("cannot accept");
+  const cancellation = await cancelled.cancel(platform.wallet);
+  await submit(cancellation);
+  const [cancelledState, finalReceipts, refunds] = await Promise.all([
+    cancelled.readState(), cancelled.readReceipts(), provider.fetchUTxOs(cancellation.txHash),
+  ]);
+  expect(cancelledState?.datum.status.kind).toBe("cancelled");
+  expect(finalReceipts).toHaveLength(0);
+  for (const { holder, principal } of contributions) {
+    expect(refunds).toEqual(expect.arrayContaining([
+      expect.objectContaining({ output: expect.objectContaining({
+        address: cancelled.creditAddress(holder.key),
+        amount: [expect.objectContaining({ unit: "lovelace", quantity: String(principal + 3_000_000n) })],
+      }) }),
+    ]));
+  }
+}, 420_000);

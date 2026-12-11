@@ -107,5 +107,6 @@ the seller's signature and returns its value. A marketplace delisting does
 not spend the listing.
 
 Campaign state updates serialize contributions, settlement, cancellation,
-deliveries and redemptions. Off-chain transaction construction, submission
-and retry for the delivery job are deferred.
+deliveries and redemptions. The [MeshJS CLI](../off-chain/README.md)
+constructs and submits these transactions. Delivery is initiated manually in
+the CLI. A scheduled delivery job and its retry policy are deferred.

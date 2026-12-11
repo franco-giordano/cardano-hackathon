@@ -49,6 +49,8 @@ just build-off-chain
 just test-off-chain
 ```
 
+For the Adelanto campaign CLI and a local end-to-end run, see the [off-chain guide](off-chain/README.md).
+
 ## contracts-library (beta)
 
 The gift card is gated by a **Settings** instance from IOG's [contracts-library](https://github.com/input-output-hk/contracts-library): while its `pause_protocol` flag is `true`, no gift card can be redeemed. The Settings validator ships precompiled in `@contracts-library/meshjs`, so it isn't in `blueprint/plutus.json`. Drive it from the off-chain component, launching Settings before creating any gift card:

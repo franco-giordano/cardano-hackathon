@@ -17,3 +17,9 @@ export * from "./settings.js";
 // The CIP-30 wallet a frontend connects (Lace, Eternl, ...). Re-exported so the
 // page uses the same copy of Mesh as the builders it hands the wallet to.
 export { BrowserWallet, type Wallet } from "@meshsdk/core";
+
+export * from "./adelanto.js";
+export type {
+  CampaignOffer, CampaignReceipt, CampaignSettings, CampaignState, CampaignStatus, CampaignTerms,
+} from "./adelanto-data.js";
+export { creditSchedule, maxCampaignReceipts } from "./adelanto-data.js";

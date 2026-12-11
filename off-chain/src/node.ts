@@ -40,12 +40,13 @@ export type ProviderConfig =
   | { kind: "yaci"; url: string; adminUrl?: string }
   | { kind: "blockfrost"; url: string };
 
-export type GiftCardEnv = {
+export type CardanoConnectionEnv = {
   network: Network;
   networkId: 0 | 1;
   provider: ProviderConfig;
-  mnemonic: string[];
 };
+
+export type GiftCardEnv = CardanoConnectionEnv & { mnemonic: string[] };
 
 export type EnvResult =
   | { ok: true; env: GiftCardEnv }
@@ -65,19 +66,28 @@ export type EnvResult =
 export function loadEnv(
   envFiles = ["../.env", ".env.local", ".env"],
 ): EnvResult {
+  const connection = loadConnectionEnv(envFiles);
+  const mnemonic = (process.env.MNEMONIC ?? "").trim();
+  if (connection.ok && mnemonic) return { ok: true, env: { ...connection.env, mnemonic: mnemonic.split(/\s+/) } };
+
+  const missing = connection.ok ? [] : [...connection.missing];
+  if (!mnemonic) missing.push("MNEMONIC");
+  return { ok: false, missing };
+}
+
+/** Resolve the shared connection independently of any signing wallet. */
+export function loadConnectionEnv(envFiles = ["../.env", ".env.local", ".env"]):
+  { ok: true; env: CardanoConnectionEnv } | { ok: false; missing: string[] } {
   for (const path of envFiles) {
     if (existsSync(path)) loadDotenv({ path, override: false });
   }
 
   const network = (process.env.CARDANO_NETWORK ?? "preview") as Network;
-  const mnemonicRaw = process.env.MNEMONIC ?? "";
   const indexerUrl = (process.env.INDEXER_URL ?? "").trim();
-
   const missing: string[] = [];
   if (!(network in NETWORK_IDS))
     missing.push("CARDANO_NETWORK (one of preview|preprod|mainnet)");
 
-  // The connection seam: a local devnet (INDEXER_URL) wins over Demeter.
   let provider: ProviderConfig;
   if (indexerUrl) {
     const adminUrl = (process.env.YACI_ADMIN_URL ?? "").trim();
@@ -91,18 +101,8 @@ export function loadEnv(
     };
   }
 
-  // A signing wallet is needed in both modes.
-  if (!mnemonicRaw.trim()) missing.push("MNEMONIC");
-  if (missing.length > 0) return { ok: false, missing };
-
-  return {
-    ok: true,
-    env: {
-      network,
-      networkId: NETWORK_IDS[network],
-      provider,
-      mnemonic: mnemonicRaw.trim().split(/\s+/),
-    },
+  return missing.length ? { ok: false, missing } : {
+    ok: true, env: { network, networkId: NETWORK_IDS[network], provider },
   };
 }
 
@@ -126,7 +126,7 @@ export function createProvider(config: ProviderConfig): ChainProvider {
  * the latest block's time and slot.
  */
 export async function resolveNetwork(
-  env: GiftCardEnv,
+  env: CardanoConnectionEnv,
   provider: ChainProvider,
 ): Promise<NetworkInput> {
   if (env.provider.kind !== "yaci") return env.network;
@@ -189,14 +189,21 @@ export async function createWalletFromEnv(env: GiftCardEnv): Promise<{
   // 10 s), and a submit clears that cache, so the next build sees the UTxOs
   // the last one spent as gone.
   const provider = createProvider(env.provider);
+  const wallet = await walletFromMnemonic(provider, env.networkId, env.mnemonic);
+  return { wallet, provider };
+}
+
+export async function walletFromMnemonic(
+  provider: ChainProvider, networkId: 0 | 1, words: string[],
+): Promise<MeshWallet> {
   const wallet = new MeshWallet({
-    networkId: env.networkId,
+    networkId,
     fetcher: provider,
     submitter: provider,
-    key: { type: "mnemonic", words: env.mnemonic },
+    key: { type: "mnemonic", words },
   });
   await wallet.init();
-  return { wallet, provider };
+  return wallet;
 }
 
 /**
