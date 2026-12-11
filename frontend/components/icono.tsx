@@ -1,0 +1,62 @@
+// The few icons the screens use, drawn inline so they need no icon font and
+// never flash as text while one loads. 24 px grid, stroked in the text colour.
+
+const TRAZOS = {
+  // A shop front with its awning.
+  comercio: (
+    <>
+      <path d="M3 9.500 4.800 4h14.400L21 9.500" />
+      <path d="M3 9.500a3 3 0 0 0 6 0 3 3 0 0 0 6 0 3 3 0 0 0 6 0" />
+      <path d="M5 12.500V20h14v-7.500" />
+      <path d="M10 20v-4h4v4" />
+    </>
+  ),
+  // A shield with a check: the buyer's protection.
+  protegido: (
+    <>
+      <path d="M12 3 5 6v5c0 4.5 3 8.3 7 10 4-1.7 7-5.5 7-10V6l-7-3Z" />
+      <path d="m9 12 2.2 2.2L15.5 10" />
+    </>
+  ),
+  volver: (
+    <>
+      <path d="M19 12H5" />
+      <path d="m11 6-6 6 6 6" />
+    </>
+  ),
+  // Viewfinder corners around a code, for scanning a customer's QR.
+  escanear: (
+    <>
+      <path d="M4 8V5a1 1 0 0 1 1-1h3M16 4h3a1 1 0 0 1 1 1v3M20 16v3a1 1 0 0 1-1 1h-3M8 20H5a1 1 0 0 1-1-1v-3" />
+      <path d="M8 8h3v3H8zM13 13h3v3h-3zM13 8h3M8 13v3h2" />
+    </>
+  ),
+  listo: <path d="m5 12.5 4.5 4.5L19 7.5" />,
+} as const;
+
+export type NombreIcono = keyof typeof TRAZOS;
+
+export function Icono({
+  nombre,
+  className,
+}: {
+  nombre: NombreIcono;
+  className?: string;
+}) {
+  return (
+    <svg
+      aria-hidden
+      viewBox="0 0 24 24"
+      width="24"
+      height="24"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="2"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      className={className}
+    >
+      {TRAZOS[nombre]}
+    </svg>
+  );
+}

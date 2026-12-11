@@ -1,0 +1,32 @@
+# Frontend component (Next.js) — the Adelanto product page
+# Part of cardano-hackathon
+#
+# The page imports the off-chain library as a linked package
+# ("cardano-hackathon-off-chain": "file:../off-chain"), so that library is built
+# first: its dist/ carries the transaction builders and the bundled blueprint.
+# Nothing here reads ../on-chain or ../blueprint directly.
+
+# Build the off-chain library the page imports.
+_off-chain:
+    @just -f ../off-chain/Justfile build
+
+# Install dependencies only when needed (node_modules missing, or package.json
+# changed since the last install).
+_install: _off-chain
+    @if [ ! -d node_modules ] || [ package.json -nt node_modules ]; then npm install --no-fund --no-audit --loglevel=error; fi
+
+# Production build.
+build: _install
+    @npm run --silent build
+
+# Type-check and lint; there are no browser tests yet.
+test: _install
+    @npm run --silent typecheck
+    @npm run --silent lint
+
+# Serve the page at http://localhost:3000 with live reload (Ctrl-C to stop).
+dev: _install
+    npm run dev
+
+clean:
+    @rm -rf node_modules .next
