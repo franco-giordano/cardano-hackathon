@@ -68,8 +68,8 @@ export function protocolFee(raised: bigint, feeBps: bigint): bigint {
   return (raised * feeBps) / BPS;
 }
 
-/** What goes into the vesting on activation: everything raised minus the fee. */
-export function vestingTotal(raised: bigint, feeBps: bigint): bigint {
+/** What the shop is paid on activation: everything raised minus the fee. */
+export function merchantPayout(raised: bigint, feeBps: bigint): bigint {
   return raised - protocolFee(raised, feeBps);
 }
 
