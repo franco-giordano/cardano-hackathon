@@ -24,12 +24,12 @@ serve the page at http://localhost:3000. Needs Node 22 or newer.
 | Address | Screen | Who uses it |
 | --- | --- | --- |
 | `/` | Explorar: the open campaigns | Buyer |
-| `/campana/[id]` | A campaign: goal, bonus, buy credits, the protection | Buyer |
-| `/mis-creditos` | The buyer's credits per shop; redeem or get a refund | Buyer |
+| `/campana/[id]` | A campaign: goal, bonus, buy credits, how they are delivered, the shop's reputation | Buyer |
+| `/mis-creditos` | The buyer's credits per shop: what can be spent today and what is still to come; redeem or get a refund | Buyer |
 | `/canjear/[id]` | The code the shop scans to confirm a purchase | Buyer |
-| `/comercio` | The shop's panel: collect what was released, confirm redemptions, freeze | Shop |
-| `/comercio/crear` | Set up a campaign in three steps | Shop |
-| `/guardian` | Freeze a campaign; not in the menu | Guardian |
+| `/comercio` | The shop's panel: what it received, the credits it owes, confirm redemptions | Shop |
+| `/comercio/verificacion` | The shop's reputation: its level and the checks it has passed | Shop |
+| `/comercio/crear` | Set up a campaign in four steps | Shop |
 
 The interface is in Argentine Spanish and avoids chain vocabulary on purpose:
 people buy "créditos" with "plata", they never see a token or an address.
@@ -44,6 +44,9 @@ people buy "créditos" with "plata", they never see a token or an address.
 - `lib/campanas.ts` — **demo data**. The screens read campaigns and the buyer's
   credits from here until the off-chain library reads them from chain; its
   shapes follow the campaign datum.
+- `lib/reputacion.ts` — the reputation levels, the checks behind them and the
+  least extra each level has to give. The checks every demo shop has passed
+  are made up; nothing verifies them yet.
 - `lib/formato.ts` — how amounts are written on screen.
 
 Every amount on screen comes from `cardano-hackathon-off-chain/math`, the same
@@ -52,9 +55,8 @@ connection loads it, with a dynamic `import()` after the page is up.
 
 ## What is not wired yet
 
-The buttons that send a transaction (buy, redeem, collect, refund, freeze,
-publish) go through `BotonAccion` and, for now, only explain that the action is
-not live. Each becomes a call to the matching builder of the off-chain library.
+The buttons that send a transaction (buy, redeem, refund, publish) go through
+`BotonAccion` and, for now, only explain that the action is not live. Each becomes a call to the matching builder of the off-chain library.
 
 ## Working on it
 

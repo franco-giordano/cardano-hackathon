@@ -29,6 +29,7 @@ export function ValeCanje({
   creditos,
 }: {
   campanaId: string;
+  /** What the buyer can spend today. */
   creditos: bigint;
 }) {
   const [monto, setMonto] = useState(creditos < 2_500n ? creditos : 2_500n);
@@ -111,7 +112,7 @@ export function ValeCanje({
             className="font-body-sm text-body-sm font-semibold text-on-secondary-fixed"
           >
             {excedido
-              ? `Tenés ${pesos(creditos)} en créditos. Escribí un monto menor o igual.`
+              ? `Tenés ${pesos(creditos)} para usar hoy. Escribí un monto menor o igual.`
               : "Escribí cuánto vas a gastar para ver el código."}
           </p>
         )}
@@ -133,7 +134,7 @@ export function ValeCanje({
 
       {valido && (
         <p className="font-label-lg text-label-lg text-primary tabular-nums">
-          Te van a quedar {pesos(creditos - monto)} en créditos.
+          Te van a quedar {pesos(creditos - monto)} para usar hoy.
         </p>
       )}
     </>

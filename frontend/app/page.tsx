@@ -4,8 +4,10 @@ import { bonusBps } from "cardano-hackathon-off-chain/math";
 
 import { BarraMeta, Sello } from "@/components/barras";
 import { Encabezado, Pagina, Pie } from "@/components/encabezado";
+import { InsigniaNivel } from "@/components/reputacion";
 import { type Campana, CAMPANAS, porcentajeRecaudado } from "@/lib/campanas";
 import { pesos, porcentaje } from "@/lib/formato";
+import { nivelDe } from "@/lib/reputacion";
 
 function plazo(campana: Campana): string {
   return campana.diasRestantes === 1 ? "Falta 1 día" : `Faltan ${campana.diasRestantes} días`;
@@ -38,6 +40,7 @@ function Tarjeta({ campana, primera }: { campana: Campana; primera: boolean }) {
             {campana.barrio}
           </span>
         </div>
+        <InsigniaNivel nivel={nivelDe(campana.verificaciones)} />
         <p>{campana.proposito}</p>
         <div className="pt-space-xs">
           <BarraMeta porcentaje={avance} />

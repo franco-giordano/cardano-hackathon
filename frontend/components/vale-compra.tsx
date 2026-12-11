@@ -3,6 +3,7 @@
 import { useState } from "react";
 import { bonusBps, creditsFor, type Rate } from "cardano-hackathon-off-chain/math";
 
+import { describirEntregas, type Entregas } from "@/lib/campanas";
 import { leerMonto, miles, pesos, porcentaje } from "@/lib/formato";
 import { useBilletera } from "./billetera-contexto";
 
@@ -10,9 +11,18 @@ const MONTOS_RAPIDOS = [5_000n, 10_000n, 20_000n];
 
 /**
  * The purchase voucher, on the yellow duplicate sheet: type what you put in,
- * read what you get. The numbers come from the arithmetic the contract checks.
+ * read what you get and how it reaches you. The numbers come from the
+ * arithmetic the contract checks.
  */
-export function ValeCompra({ comercio, tasa }: { comercio: string; tasa: Rate }) {
+export function ValeCompra({
+  comercio,
+  tasa,
+  entregas,
+}: {
+  comercio: string;
+  tasa: Rate;
+  entregas: Entregas;
+}) {
   const [monto, setMonto] = useState(10_000n);
   const [aviso, setAviso] = useState<string | null>(null);
   const { estado } = useBilletera();
@@ -95,6 +105,10 @@ export function ValeCompra({ comercio, tasa }: { comercio: string; tasa: Rate })
         <p className="font-body-sm text-body-sm text-on-secondary-fixed">
           en créditos para gastar en el local, un {porcentaje(bonusBps(tasa))} % más
           por pagar antes
+        </p>
+        <p className="font-body-sm text-body-sm text-on-secondary-fixed tabular-nums">
+          Te llegan en {describirEntregas(entregas)}: unos{" "}
+          {pesos(creditos / BigInt(entregas.cantidad))} cada vez.
         </p>
       </div>
 

@@ -2,24 +2,32 @@ import type { Metadata } from "next";
 import Image from "next/image";
 import { notFound } from "next/navigation";
 import { Suspense } from "react";
+import { bonusBps } from "cardano-hackathon-off-chain/math";
 
-import { BarraLiberacion, BarraMeta, Sello } from "@/components/barras";
+import { BarraMeta, Sello } from "@/components/barras";
 import { Encabezado, Pagina, Pie } from "@/components/encabezado";
 import { Icono } from "@/components/icono";
+import { Chequeos, InsigniaNivel } from "@/components/reputacion";
 import { ValeCompra } from "@/components/vale-compra";
-import { buscarCampana, CAMPANAS, porcentajeRecaudado } from "@/lib/campanas";
-import { pesos } from "@/lib/formato";
+import {
+  buscarCampana,
+  CAMPANAS,
+  describirEntregas,
+  entregasHechas,
+  porcentajeRecaudado,
+} from "@/lib/campanas";
+import { pesos, porcentaje } from "@/lib/formato";
+import { EXTRA_MINIMO_BPS, nivelDe } from "@/lib/reputacion";
 
 const PASOS = [
   "Comprás créditos hoy",
-  "El comercio recibe la plata mes a mes",
-  "Gastás tus créditos cuando quieras",
+  "Al llegar a la meta, el comercio recibe la plata",
+  "Tus créditos te llegan de a poco y los gastás cuando quieras",
 ];
 
 const SELLOS = {
   juntando: "Abierta",
   activa: "Meta cumplida",
-  congelada: "Congelada",
   fallida: "No llegó a la meta",
 } as const;
 
@@ -61,7 +69,7 @@ function Contenido({ id }: { id: string }) {
   if (!campana) notFound();
 
   const avance = porcentajeRecaudado(campana);
-  const liberado = Math.round((campana.mesesTranscurridos * 100) / campana.mesesLiberacion);
+  const nivel = nivelDe(campana.verificaciones);
 
   return (
     <Pagina>
@@ -84,6 +92,7 @@ function Contenido({ id }: { id: string }) {
           <p className="font-body-sm text-body-sm text-on-surface-variant">
             {campana.barrio}, Buenos Aires
           </p>
+          <InsigniaNivel nivel={nivel} />
           <p className="mt-space-xs font-body-lg text-body-lg">{campana.proposito}</p>
         </div>
       </section>
@@ -113,34 +122,65 @@ function Contenido({ id }: { id: string }) {
       </section>
 
       {campana.estado === "juntando" && (
-        <ValeCompra comercio={campana.comercio} tasa={campana.tasa} />
+        <ValeCompra
+          comercio={campana.comercio}
+          tasa={campana.tasa}
+          entregas={campana.entregas}
+        />
+      )}
+
+      {campana.estado !== "fallida" && (
+        <section className="flex flex-col gap-space-sm border border-primary-container bg-surface-container-lowest p-space-md">
+          <h2 className="border-b border-primary-container pb-space-xs font-headline-sm text-headline-sm text-primary">
+            Cómo te llegan los créditos
+          </h2>
+          <p>
+            Desde que se cumple la meta, en {describirEntregas(campana.entregas)}. La
+            primera te llega ese mismo día.
+          </p>
+          {campana.estado === "activa" && (
+            <p className="font-body-sm text-body-sm text-on-surface-variant tabular-nums">
+              Ya van {entregasHechas(campana)} de {campana.entregas.cantidad}.
+            </p>
+          )}
+        </section>
       )}
 
       <section className="flex flex-col gap-space-md border-2 border-stamp-green bg-surface-container-lowest p-space-md">
         <div className="flex items-center gap-space-sm text-stamp-green">
           <Icono nombre="protegido" />
-          <h2 className="font-headline-sm text-headline-sm">Tu plata está protegida</h2>
+          <h2 className="font-headline-sm text-headline-sm">
+            Tu plata está protegida hasta la meta
+          </h2>
         </div>
-        <ul className="flex flex-col gap-space-sm font-body-sm text-body-sm">
-          <li className="flex items-start gap-space-sm">
-            <span aria-hidden className="font-bold text-stamp-green">
-              •
-            </span>
-            <span>Si el comercio cierra, lo que todavía no se le liberó vuelve a vos.</span>
-          </li>
-          <li className="flex items-start gap-space-sm">
-            <span aria-hidden className="font-bold text-stamp-green">
-              •
-            </span>
-            <span>Si no se llega a la meta, recuperás todo lo que pusiste.</span>
-          </li>
-        </ul>
-        <div className="flex flex-col gap-space-sm border-t border-outline-variant pt-space-sm">
-          <p className="font-body-sm text-body-sm text-on-surface-variant">
-            Se le libera al comercio de a poco durante {campana.mesesLiberacion} meses
+        <p className="font-body-sm text-body-sm">
+          Si no se llega a la meta, recuperás todo lo que pusiste.
+        </p>
+        <p className="border-t border-outline-variant pt-space-sm font-body-sm text-body-sm text-on-surface-variant">
+          Cuando se llega, el comercio recibe la plata de una vez y ya no hay
+          devolución. Por eso mostramos todo lo que sabemos de cada comercio.
+        </p>
+      </section>
+
+      <section className="flex flex-col gap-space-md border border-primary-container bg-surface-container-lowest p-space-md">
+        <div className="flex items-baseline justify-between gap-space-sm border-b border-primary-container pb-space-xs">
+          <h2 className="font-headline-sm text-headline-sm text-primary">
+            Qué sabemos del comercio
+          </h2>
+          <InsigniaNivel nivel={nivel} />
+        </div>
+        {campana.resenas && (
+          <p className="tabular-nums">
+            {campana.resenas.estrellas} estrellas en Google, con {campana.resenas.cantidad}{" "}
+            reseñas
           </p>
-          <BarraLiberacion liberado={liberado} />
-        </div>
+        )}
+        <Chequeos hechas={campana.verificaciones} />
+        <p className="font-body-sm text-body-sm text-on-surface-variant tabular-nums">
+          Cuanto menos se sabe de un comercio, más extra tiene que dar. A este le
+          toca dar al menos {porcentaje(EXTRA_MINIMO_BPS[nivel])} % y da{" "}
+          {porcentaje(bonusBps(campana.tasa))} %.
+        </p>
       </section>
 
       <section className="flex flex-col gap-space-sm border border-primary-container bg-surface-container-lowest p-space-md">

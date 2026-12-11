@@ -6,15 +6,19 @@ import { Suspense } from "react";
 import { Encabezado, Pagina, Pie } from "@/components/encabezado";
 import { Icono } from "@/components/icono";
 import { ValeCanje } from "@/components/vale-canje";
-import { buscarCampana, MIS_TENENCIAS } from "@/lib/campanas";
+import { buscarCampana, MIS_TENENCIAS, paraUsar } from "@/lib/campanas";
 import { pesos } from "@/lib/formato";
 
-/** The buyer's credits in an active campaign, or undefined if there are none. */
+/**
+ * What the buyer can spend today in an active campaign, or undefined if there
+ * is nothing: credits that have not been delivered yet cannot be redeemed.
+ */
 function tenenciaCanjeable(id: string) {
   const tenencia = MIS_TENENCIAS.find((t) => t.campanaId === id);
   const campana = buscarCampana(id);
   if (!tenencia || !campana || campana.estado !== "activa") return undefined;
-  return { campana, creditos: tenencia.creditos };
+  const creditos = paraUsar(campana, tenencia);
+  return creditos > 0n ? { campana, creditos } : undefined;
 }
 
 export function generateStaticParams() {
@@ -70,7 +74,7 @@ function Contenido({ id }: { id: string }) {
           Canjear en {campana.comercio}
         </h1>
         <p className="text-on-surface-variant tabular-nums">
-          Tenés {pesos(creditos)} en créditos
+          Tenés {pesos(creditos)} para usar hoy
         </p>
       </section>
       <ValeCanje campanaId={campana.id} creditos={creditos} />
