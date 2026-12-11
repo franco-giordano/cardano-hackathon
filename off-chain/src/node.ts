@@ -1,4 +1,4 @@
-import { existsSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync } from "node:fs";
 
 import { config as loadDotenv } from "dotenv";
 import {
@@ -9,14 +9,9 @@ import {
   YaciProvider,
 } from "@meshsdk/core";
 
-import { GiftCardContract } from "./contract.js";
-import { chainTime, ProtocolSettings, type SettingsDeployment } from "./settings.js";
+import { chainTime } from "./settings.js";
 
-// Node-only helpers: reading configuration from the environment, persisting the
-// Settings deployment, and wiring up a provider + wallet. Importing this in a
-// browser bundle would pull in `node:fs` (via dotenv); frontends import the
-// package root ("." → ./contract + ./settings), which already carries the
-// bundled blueprint, and build their own BrowserWallet.
+// Node-only configuration and wallet helpers. The package root is browser-safe.
 
 const NETWORK_IDS = { preview: 0, preprod: 0, mainnet: 1 } as const;
 export type Network = keyof typeof NETWORK_IDS;
@@ -45,35 +40,6 @@ export type CardanoConnectionEnv = {
   networkId: 0 | 1;
   provider: ProviderConfig;
 };
-
-export type GiftCardEnv = CardanoConnectionEnv & { mnemonic: string[] };
-
-export type EnvResult =
-  | { ok: true; env: GiftCardEnv }
-  | { ok: false; missing: string[] };
-
-/**
- * Load configuration from the environment. Reads the given dotenv files (the
- * shared `../.env` for CARDANO_NETWORK + the infrastructure connection details,
- * and the gitignored `.env.local` for secrets) without overriding anything
- * already set in `process.env`.
- *
- * Connecting to a local devnet (INDEXER_URL set): requires MNEMONIC.
- * Connecting to Demeter (INDEXER_URL absent): requires DEMETER_API_KEY and
- * MNEMONIC. CARDANO_NETWORK is optional (preview | preprod | mainnet;
- * default preview).
- */
-export function loadEnv(
-  envFiles = ["../.env", ".env.local", ".env"],
-): EnvResult {
-  const connection = loadConnectionEnv(envFiles);
-  const mnemonic = (process.env.MNEMONIC ?? "").trim();
-  if (connection.ok && mnemonic) return { ok: true, env: { ...connection.env, mnemonic: mnemonic.split(/\s+/) } };
-
-  const missing = connection.ok ? [] : [...connection.missing];
-  if (!mnemonic) missing.push("MNEMONIC");
-  return { ok: false, missing };
-}
 
 /** Resolve the shared connection independently of any signing wallet. */
 export function loadConnectionEnv(envFiles = ["../.env", ".env.local", ".env"]):
@@ -157,45 +123,10 @@ export async function resolveNetwork(
   });
 }
 
-/**
- * Where the Settings deployment is persisted. It names public chain data (a
- * seed UTxO and a key hash), so committing it is safe; it is per network, and
- * a reset devnet needs a fresh `just settings-init`.
- */
-export const DEPLOYMENT_FILE = "settings.json";
-
-export function loadDeployment(path = DEPLOYMENT_FILE): SettingsDeployment | null {
-  if (!existsSync(path)) return null;
-  return JSON.parse(readFileSync(path, "utf-8")) as SettingsDeployment;
-}
-
-export function saveDeployment(
-  deployment: SettingsDeployment,
-  path = DEPLOYMENT_FILE,
-): void {
-  writeFileSync(path, `${JSON.stringify(deployment, null, 2)}\n`);
-}
-
-/**
- * Wire up a provider (Yaci devnet or Demeter, per the environment) and a
- * mnemonic-backed MeshWallet. The wallet is initialized and ready to use.
- */
-export async function createWalletFromEnv(env: GiftCardEnv): Promise<{
-  wallet: MeshWallet;
-  provider: ChainProvider;
-}> {
-  // The wallet and the contracts share this one provider object on purpose:
-  // MeshWallet reads its UTxOs through the provider's shared cache (kept for
-  // 10 s), and a submit clears that cache, so the next build sees the UTxOs
-  // the last one spent as gone.
-  const provider = createProvider(env.provider);
-  const wallet = await walletFromMnemonic(provider, env.networkId, env.mnemonic);
-  return { wallet, provider };
-}
-
 export async function walletFromMnemonic(
   provider: ChainProvider, networkId: 0 | 1, words: string[],
 ): Promise<MeshWallet> {
+  // Share the provider with transaction builders so submissions invalidate the wallet cache.
   const wallet = new MeshWallet({
     networkId,
     fetcher: provider,
@@ -204,35 +135,6 @@ export async function walletFromMnemonic(
   });
   await wallet.init();
   return wallet;
-}
-
-/**
- * Wire up the provider, the wallet, the Settings instance in `deployment`, and
- * a GiftCardContract gated by it. Backend convenience; a frontend constructs
- * ProtocolSettings / GiftCardContract directly with its own wallet.
- */
-export async function createGiftCardContractFromEnv(options: {
-  env: GiftCardEnv;
-  deployment: SettingsDeployment;
-}): Promise<{
-  contract: GiftCardContract;
-  settings: ProtocolSettings;
-  wallet: MeshWallet;
-  provider: ChainProvider;
-}> {
-  const { env, deployment } = options;
-  const { wallet, provider } = await createWalletFromEnv(env);
-  const network = await resolveNetwork(env, provider);
-
-  const settings = new ProtocolSettings({ provider, wallet, network, deployment });
-  const contract = new GiftCardContract({
-    provider,
-    network,
-    wallet,
-    settings: settings.ref,
-  });
-
-  return { contract, settings, wallet, provider };
 }
 
 const wait = (ms: number) => new Promise((r) => setTimeout(r, ms));

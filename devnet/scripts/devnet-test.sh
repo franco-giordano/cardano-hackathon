@@ -185,12 +185,9 @@ probe();
 # standalone smoke test.
 INDEXER_URL="$API_URL" node integration.test.mjs
 
-# Run any off-chain or fullstack component's suite against this devnet too. Its
-# integration tests pick up INDEXER_URL and self-skip when no devnet is set.
-for component in off-chain protocol; do
-  if [ -f "../$component/Justfile" ]; then
-    echo "Running $component integration tests against the devnet ..."
-    INDEXER_URL="$API_URL" YACI_ADMIN_URL="http://localhost:10000" \
-      just -f "../$component/Justfile" test
-  fi
-done
+# Run the off-chain suite against the ephemeral devnet when present.
+if [ -f ../off-chain/Justfile ]; then
+  echo "Running Adelanto integration tests against the devnet ..."
+  INDEXER_URL="$API_URL" YACI_ADMIN_URL="http://localhost:10000" \
+    just -f ../off-chain/Justfile test
+fi

@@ -3,8 +3,8 @@ import {
   settingsScript, settingsScriptAddress, slotStart,
 } from "@contracts-library/meshjs";
 import {
-  applyParamsToScript, type BuiltTx, certificate, type Data, deserializeAddress, guard,
-  mConStr0, mConStr1, minCoin, mint, type NetworkInput, networkConfig, output, type PartEntry, type PayerSnapshot,
+  applyParamsToScript, type BuiltTx, certificate, type Data, deserializeAddress, guard, type IFetcher,
+  type ISubmitter, mConStr0, mConStr1, minCoin, mint, type NetworkInput, networkConfig, output, type PartEntry, type PayerSnapshot,
   type PlutusScript, pubKeyAddress, referenceInput, resolveScriptHash, serializeAddressObj, spend,
   toMeshUtxo, TxBuilder, type TxInput, type TxWallet, type UTxO, validity,
 } from "@meshsdk/core";
@@ -15,16 +15,16 @@ import {
   decodeReceipt, decodeState, maxCampaignReceipts, offerData, paymentTag, receiptData,
   receiptToken, settingsData, spendAction, stateData, stateToken,
 } from "./adelanto-data.js";
-import {
-  bundledBlueprint, findSettingsUtxo, findValidator, type GiftCardProvider,
-  LANGUAGE_VERSION, type SettingsRef,
-} from "./contract.js";
+import { bundledBlueprint, findValidator, LANGUAGE_VERSION } from "./blueprint.js";
 import { BPS, merchantPayout, protocolFee } from "./math.js";
 import {
-  chainTime, type SettingsDeployment, settingsParams, settingsRefFor, settingsScriptFor,
+  chainTime, findSettingsUtxo, type SettingsDeployment, settingsParams, type SettingsRef, settingsRefFor,
+  settingsScriptFor,
 } from "./settings.js";
 
-export type AdelantoConnection = { provider: GiftCardProvider; network: NetworkInput };
+type AdelantoProvider = IFetcher & ISubmitter;
+
+export type AdelantoConnection = { provider: AdelantoProvider; network: NetworkInput };
 export type AdelantoDeployment = {
   campaignSettings: SettingsDeployment;
   registry: SettingsDeployment;
@@ -81,7 +81,7 @@ function campaignValidator(title: string, params: Data[]): PlutusScript {
   return { code: applyParamsToScript(compiled, params, "Mesh"), version: LANGUAGE_VERSION };
 }
 
-async function settingsOutput(provider: GiftCardProvider, ref: SettingsRef): Promise<UTxO> {
+async function settingsOutput(provider: AdelantoProvider, ref: SettingsRef): Promise<UTxO> {
   const utxo = await findSettingsUtxo(provider, ref);
   if (!utxo) throw new Error(`Settings output not found for ${ref.policyId}`);
   return utxo;
@@ -166,7 +166,7 @@ export class AdelantoCampaign {
   readonly settings: SettingsRef;
 
   private readonly builder: TxBuilder;
-  private readonly provider: GiftCardProvider;
+  private readonly provider: AdelantoProvider;
   private readonly script: PlutusScript;
   private readonly logic: PlutusScript;
   private readonly networkId: number;

@@ -4,7 +4,7 @@ import { expect, it } from "vitest";
 
 import { creditSchedule, maxCampaignReceipts } from "./adelanto-data.js";
 import { launchAdelantoSettings, paymentKey, prepareAdelantoCampaign } from "./adelanto.js";
-import { hasBundledBlueprint } from "./contract.js";
+import { hasBundledBlueprint } from "./blueprint.js";
 import { resolveNetwork, waitForTx, waitUntil } from "./node.js";
 import { chainTime } from "./settings.js";
 

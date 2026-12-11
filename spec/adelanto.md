@@ -3,9 +3,7 @@
 Adelanto lets a merchant raise money by pre-selling credits for future
 purchases at that merchant. The fundraising target is informational. The
 merchant receives one payment at settlement, and customers receive their credits
-in installments. This spec describes the Aiken validator. The
-[standalone simulator](../adelanto-flow.html) models the flow without a wallet
-or backend.
+in installments. This spec describes the Aiken validator and its web flow.
 
 ## Actors and terms
 

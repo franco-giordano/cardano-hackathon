@@ -1,10 +1,8 @@
 # Adelanto product and technical design
 
 This document describes the approved product direction. The [protocol
-specification](spec/adelanto.md) defines the behavior enforced by the campaign
-validator. Open the [flow tester](adelanto-flow.html) to step
-through it with a simulated clock and wallets. The original wallet demo
-predates this protocol.
+specification](adelanto.md) defines the behavior enforced by the campaign
+validator.
 
 ## How it works
 

@@ -1,16 +1,7 @@
-// Library entry point. Re-exports the framework-agnostic core so the package
-// can be imported from a backend or a frontend:
-//
-//   import { GiftCardContract, ProtocolSettings } from "cardano-hackathon-off-chain";
-//
-// Node-only helpers (reading the blueprint from disk, building a wallet from
-// environment variables, persisting the Settings deployment) live behind the
-// "cardano-hackathon-off-chain/node" subpath so they never reach a browser
-// bundle.
-//
-// The campaign arithmetic alone is also at "cardano-hackathon-off-chain/math":
-// it has no dependencies, so a page can show prices without loading Mesh.
-export * from "./contract.js";
+// Browser-safe entry point for Adelanto. Node-only helpers are available at
+// "cardano-hackathon-off-chain/node" and pure arithmetic at
+// "cardano-hackathon-off-chain/math".
+export * from "./blueprint.js";
 export * from "./math.js";
 export * from "./settings.js";
 

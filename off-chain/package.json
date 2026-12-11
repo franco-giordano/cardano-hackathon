@@ -1,7 +1,7 @@
 {
   "name": "cardano-hackathon-off-chain",
   "version": "0.0.0",
-  "description": "Off-chain GiftCard + contracts-library Settings bindings for cardano-hackathon — importable as a library",
+  "description": "Adelanto transaction builders and CLI for Cardano",
   "type": "module",
   "main": "./dist/index.js",
   "module": "./dist/index.js",
@@ -32,10 +32,8 @@
     "build": "tsc",
     "pretypecheck": "npm run bundle-blueprint",
     "typecheck": "tsc --noEmit",
-    "prestart": "npm run bundle-blueprint",
-    "start": "tsx src/cli.ts",
     "pretest": "npm run bundle-blueprint",
-    "test": "vitest run --passWithNoTests",
+    "test": "vitest run",
     "preadelanto": "npm run bundle-blueprint",
     "adelanto": "tsx src/adelanto-cli.ts"
   },

@@ -79,26 +79,3 @@ export function failedRefund(credits: bigint, rate: Rate): bigint {
   requireRate(rate);
   return (credits * rate.den) / rate.num;
 }
-
-/**
- * Legacy model. Refund for burning `credits` in a frozen campaign: their pro-rata share of
- * the refund pool, `floor(credits · pool / outstanding)`. The floor leaves the
- * remainder in the pool, so those who stay never end up with a smaller share.
- */
-export function frozenRefund(
-  credits: bigint,
-  pool: bigint,
-  outstanding: bigint,
-): bigint {
-  requireNonNegative("credits", credits);
-  requireNonNegative("pool", pool);
-  if (outstanding <= 0n) {
-    throw new RangeError(`outstanding must be positive (got ${outstanding})`);
-  }
-  if (credits > outstanding) {
-    throw new RangeError(
-      `cannot burn ${credits} credits: only ${outstanding} are outstanding`,
-    );
-  }
-  return (credits * pool) / outstanding;
-}

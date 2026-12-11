@@ -4,7 +4,6 @@ import {
   bonusBps,
   creditsFor,
   failedRefund,
-  frozenRefund,
   paymentStep,
   protocolFee,
   type Rate,
@@ -134,42 +133,6 @@ describe("refund of a failed campaign", () => {
         refunded += failedRefund(first, rate) + failedRefund(credits - first, rate);
       }
       expect(refunded).toBeLessThanOrEqual(raised);
-    }
-  });
-});
-
-describe("refund of a frozen campaign", () => {
-  it("pays the pro-rata share of the pool", () => {
-    // 1,120 left unreleased when Marta closes, 2,500 credits outstanding.
-    expect(frozenRefund(50n, 1120n, 2500n)).toBe(22n); // 22.4
-    expect(frozenRefund(2500n, 1120n, 2500n)).toBe(1120n);
-  });
-
-  it("pays nothing from an empty pool", () => {
-    expect(frozenRefund(50n, 0n, 2500n)).toBe(0n);
-  });
-
-  it("rejects burning more credits than exist", () => {
-    expect(() => frozenRefund(11n, 100n, 10n)).toThrow(RangeError);
-    expect(() => frozenRefund(0n, 100n, 0n)).toThrow(RangeError);
-  });
-
-  it("never drains more than the pool, and nobody who waits loses share", () => {
-    const next = random(6);
-    for (let round = 0; round < 200; round++) {
-      let outstanding = next(10n ** 9n) + 1n;
-      let pool = next(10n ** 12n);
-      while (outstanding > 0n) {
-        const credits = next(outstanding) + 1n;
-        const refund = frozenRefund(credits, pool, outstanding);
-        expect(refund).toBeLessThanOrEqual(pool);
-        const left = outstanding - credits;
-        // Those who stay hold at least the same share: (pool - refund) / left
-        // is not below pool / outstanding.
-        expect((pool - refund) * outstanding).toBeGreaterThanOrEqual(pool * left);
-        pool -= refund;
-        outstanding = left;
-      }
     }
   });
 });
