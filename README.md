@@ -73,12 +73,13 @@ just test-integration
 
 ## Network
 
-The active network is controlled by a single variable — `CARDANO_NETWORK` in [`.env`](.env) — which every component reads at runtime. This project is generated for **preview**:
+For a fresh checkout, copy [`.env.example`](.env.example) to `.env`. Keep your
+existing `.env` if you already have one. The template defaults to **preview**:
 
 ```bash
 CARDANO_NETWORK=preview
 ```
-To target a different network, edit that one line to `preview`, `preprod`, or `mainnet` and re-run your component's `just` task. Public networks also require a [Demeter](https://demeter.run) API key for that network (`DEMETER_API_KEY`) — set it alongside `CARDANO_NETWORK` in `.env`.
+To target a different network, edit that one line to `preview`, `preprod`, or `mainnet` and re-run your component's `just` task. Public networks also require a [Demeter](https://demeter.run) API key for that network (`DEMETER_API_KEY`) — set it in `off-chain/.env.local` or export it in your shell.
 
 The infrastructure stack provisions a **local** chain for the network named in `.env`. If you change `CARDANO_NETWORK` after the stack is already running, the existing `cardano-up` context keeps its original network — tear it down (this deletes its chain data) and bring it back up to re-provision:
 

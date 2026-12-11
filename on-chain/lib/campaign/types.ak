@@ -4,36 +4,58 @@ use cardano/transaction.{OutputReference}
 
 pub const state_token = "ADELANTO_STATE"
 
+pub const receipt_token = "ADELANTO_RECEIPT"
+
 pub const credit_token = "ADELANTO_CREDIT"
 
-pub const vesting_token = "ADELANTO_VESTING"
-
 pub const basis_points = 10_000
+
+pub const max_receipts = 8
 
 pub type Terms {
   merchant: VerificationKeyHash,
   payout: Address,
-  goal: Int,
+  treasury: Address,
+  target: Int,
+  cap: Option<Int>,
   deadline: Int,
   bonus_bps: Int,
-  vesting_duration: Int,
+  fee_bps: Int,
+  installments: Int,
+  interval_ms: Int,
+  first_delay_ms: Int,
   reserve: Int,
 }
 
 pub type Status {
-  Raising
-  Active
-  Failed
-  Frozen
+  Fundraising
+  Settled { at: Int }
+  Cancelled
 }
 
 pub type CampaignDatum {
   terms: Terms,
   status: Status,
   raised: Int,
-  outstanding: Int,
-  pool: Int,
-  settled: Bool,
+  escrow: Int,
+  receipts: Int,
+}
+
+pub type Receipt {
+  buyer: VerificationKeyHash,
+  principal: Int,
+  claimed: Int,
+}
+
+pub type Listing {
+  seller: VerificationKeyHash,
+  price: Int,
+}
+
+pub type CampaignOutput {
+  State(CampaignDatum)
+  Contribution(Receipt)
+  Offer(Listing)
 }
 
 pub type MintAction {
@@ -42,28 +64,25 @@ pub type MintAction {
 }
 
 pub type SpendAction {
-  Buy { buyer: VerificationKeyHash, amount: Int }
-  Activate
-  MarkFailed
-  RefundFailed { holder: VerificationKeyHash, amount: Int }
+  Contribute { buyer: VerificationKeyHash, principal: Int }
+  Settle
+  Cancel
+  Deliver { receipt: OutputReference }
+  UseReceipt { campaign_ref: OutputReference }
   Redeem { holder: VerificationKeyHash, amount: Int }
-  Freeze
-  Collect { vesting_ref: OutputReference, amount: Int, final: Bool }
-  RefundFrozen { holder: VerificationKeyHash, amount: Int }
-}
-
-pub type WithdrawAction {
-  ClaimVesting { vesting_ref: OutputReference }
-}
-
-pub type PublishAction {
-  Register
+  BuyOffer { buyer: VerificationKeyHash }
+  WithdrawOffer
 }
 
 pub type PaymentPurpose {
   Commission
   MerchantProceeds
-  Refund
+  PrincipalRefund
+  ReceiptDeposit
+  SalePayment
+  SaleCredits
+  ReturnedOffer
+  CreditDelivery
 }
 
 pub type PaymentTag {

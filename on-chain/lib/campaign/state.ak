@@ -1,14 +1,15 @@
 use aiken/collection/dict
 use aiken/collection/list
+use aiken/collection/pairs
 use aiken/crypto.{VerificationKeyHash}
 use campaign/types.{
-  Active, CampaignDatum, Failed, Frozen, PaymentPurpose, PaymentTag, Raising,
-  credit_token, state_token,
+  CampaignDatum, CampaignOutput, Contribution, PaymentPurpose, PaymentTag,
+  Receipt, State, UseReceipt, credit_token, receipt_token, state_token,
 }
 use cardano/address.{Address, VerificationKey, from_script}
 use cardano/assets.{AssetName, PolicyId}
 use cardano/transaction.{
-  InlineDatum, Input, Output, OutputReference, Transaction,
+  InlineDatum, Input, Output, OutputReference, Spend, Transaction, find_input,
 }
 
 pub fn is_state(output: Output, policy: PolicyId) -> Bool {
@@ -19,24 +20,28 @@ pub fn is_state(output: Output, policy: PolicyId) -> Bool {
   )
 }
 
-pub fn state_inputs(inputs: List<Input>, policy: PolicyId) -> List<Input> {
-  list.filter(inputs, fn(input) { is_state(input.output, policy) })
+pub fn is_receipt(output: Output, policy: PolicyId) -> Bool {
+  output.address == from_script(policy) && assets.has_nft_strict(
+    output.value,
+    policy,
+    receipt_token,
+  )
 }
 
-pub fn read_state(output: Output) -> CampaignDatum {
+pub fn read_output(output: Output) -> CampaignOutput {
   expect InlineDatum(raw) = output.datum
-  expect datum: CampaignDatum = raw
+  expect datum: CampaignOutput = raw
   datum
 }
 
-pub fn check_state_value(datum: CampaignDatum, output: Output) -> Bool {
-  let funds = when datum.status is {
-    Raising -> datum.raised
-    Active -> 0
-    Failed -> datum.outstanding
-    Frozen -> datum.pool
-  }
-  output.reference_script == None && assets.lovelace_of(output.value) == datum.terms.reserve + funds
+pub fn check_state(
+  output: Output,
+  policy: PolicyId,
+  datum: CampaignDatum,
+) -> Bool {
+  is_state(output, policy) && output.reference_script == None && output.datum == InlineDatum(
+    State(datum),
+  ) && assets.lovelace_of(output.value) == datum.terms.reserve + datum.escrow
 }
 
 pub fn check_transition(
@@ -46,8 +51,47 @@ pub fn check_transition(
   mint: Pairs<AssetName, Int>,
 ) -> Bool {
   expect [output] = list.filter(tx.outputs, fn(out) { is_state(out, policy) })
-  expect dict.to_pairs(assets.tokens(tx.mint, policy)) == mint
-  read_state(output) == next && check_state_value(next, output)
+  dict.to_pairs(assets.tokens(tx.mint, policy)) == mint && check_state(
+    output,
+    policy,
+    next,
+  )
+}
+
+pub fn linked_receipt(
+  tx: Transaction,
+  policy: PolicyId,
+  campaign_ref: OutputReference,
+  receipt: OutputReference,
+) -> (Receipt, Int) {
+  expect Some(input) = find_input(tx.inputs, receipt)
+  expect is_receipt(input.output, policy)
+  let action: Data = UseReceipt { campaign_ref }
+  expect pairs.get_first(tx.redeemers, Spend(receipt)) == Some(action)
+  expect Contribution(datum) = read_output(input.output)
+  (datum, assets.lovelace_of(input.output.value))
+}
+
+pub fn write_receipt(
+  tx: Transaction,
+  policy: PolicyId,
+  receipt: Receipt,
+  deposit: Int,
+) -> Bool {
+  expect [out] = list.filter(tx.outputs, fn(out) { is_receipt(out, policy) })
+  out.datum == InlineDatum(Contribution(receipt)) && out.reference_script == None && assets.lovelace_of(
+    out.value,
+  ) == deposit
+}
+
+pub fn tagged_output(
+  tx: Transaction,
+  source: OutputReference,
+  purpose: PaymentPurpose,
+) -> Output {
+  let tag = InlineDatum(PaymentTag { source, purpose })
+  expect [out] = list.filter(tx.outputs, fn(out) { out.datum == tag })
+  out
 }
 
 pub fn check_payment(
@@ -60,13 +104,11 @@ pub fn check_payment(
   if amount == 0 {
     True
   } else {
-    let tag = InlineDatum(PaymentTag { source, purpose })
-    expect [out] = list.filter(tx.outputs, fn(out) { out.datum == tag })
+    let out = tagged_output(tx, source, purpose)
     out.address == recipient && assets.lovelace_of(out.value) >= amount
   }
 }
 
-/// A customer's net credit balance across this transaction's inputs and outputs.
 pub fn credit_delta(
   tx: Transaction,
   policy: PolicyId,
