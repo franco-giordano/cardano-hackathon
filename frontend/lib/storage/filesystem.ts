@@ -123,7 +123,7 @@ export function filesystem(root: string, chain: string): AdelantoStorage {
       },
       async revision(campaign) {
         const values = await Promise.all((await list(submissions)).map(getSubmission));
-        return values.filter(v => v?.campaign === campaign && v.confirmed).map(v => v!.hash).join(",");
+        return String(values.filter(v => v?.campaign === campaign && v.confirmed).length);
       },
     },
   };
