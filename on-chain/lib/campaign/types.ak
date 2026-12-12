@@ -21,9 +21,8 @@ pub type Terms {
   deadline: Int,
   bonus_bps: Int,
   fee_bps: Int,
-  installments: Int,
-  interval_ms: Int,
-  first_delay_ms: Int,
+  vesting_delay_ms: Int,
+  vesting_duration_ms: Int,
   reserve: Int,
 }
 
@@ -44,7 +43,6 @@ pub type CampaignDatum {
 pub type Receipt {
   buyer: VerificationKeyHash,
   principal: Int,
-  claimed: Int,
 }
 
 pub type Listing {
@@ -67,7 +65,6 @@ pub type SpendAction {
   Contribute { buyer: VerificationKeyHash, principal: Int }
   Settle
   Cancel
-  Deliver { receipt: OutputReference }
   UseReceipt { campaign_ref: OutputReference }
   Redeem { holder: VerificationKeyHash, amount: Int }
   BuyOffer { buyer: VerificationKeyHash }
@@ -78,11 +75,9 @@ pub type PaymentPurpose {
   Commission
   MerchantProceeds
   PrincipalRefund
-  ReceiptDeposit
   SalePayment
   SaleCredits
   ReturnedOffer
-  CreditDelivery
 }
 
 pub type PaymentTag {

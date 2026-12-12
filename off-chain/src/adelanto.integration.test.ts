@@ -2,7 +2,7 @@ import { config as loadDotenv } from "dotenv";
 import { type BuiltTx, MeshWallet, YaciProvider } from "@meshsdk/core";
 import { expect, it } from "vitest";
 
-import { creditSchedule, maxCampaignReceipts } from "./adelanto-data.js";
+import { maxCampaignReceipts } from "./adelanto-data.js";
 import { launchAdelantoSettings, paymentKey, prepareAdelantoCampaign } from "./adelanto.js";
 import { hasBundledBlueprint } from "./blueprint.js";
 import { resolveNetwork, waitForTx, waitUntil } from "./node.js";
@@ -13,7 +13,7 @@ const url = process.env.INDEXER_URL?.trim();
 const required = Boolean(process.env.CARDANO_INIT_REQUIRE_DEVNET);
 const live = Boolean(url && (hasBundledBlueprint() || required));
 
-it.runIf(live)("settles, delivers, sells, redeems and cancels Adelanto campaigns on Yaci", async () => {
+it.runIf(live)("settles, claims vested credits, sells, redeems and cancels Adelanto campaigns on Yaci", async () => {
   if (!hasBundledBlueprint()) throw new Error("Build the on-chain blueprint before running the Adelanto integration test");
   const adminUrl = process.env.YACI_ADMIN_URL?.trim();
   if (!adminUrl) throw new Error("The Adelanto integration test needs the Yaci faucet in YACI_ADMIN_URL");
@@ -51,7 +51,7 @@ it.runIf(live)("settles, delivers, sells, redeems and cancels Adelanto campaigns
   }, 60_000);
   await submit(settings.built);
 
-  async function open(installments: number, closesIn: number) {
+  async function open(vestingDurationMs: number, closesIn: number) {
     const { built, campaign } = await prepareAdelantoCampaign(
       connection, settings.deployment, platform.wallet, merchant.wallet, 60_000,
     );
@@ -59,7 +59,7 @@ it.runIf(live)("settles, delivers, sells, redeems and cancels Adelanto campaigns
     const deadline = await chainTime(provider) + closesIn;
     const opening = await campaign.open(merchant.wallet, {
       payout: merchant.address, target: 100_000_000n, cap: null, deadline,
-      bonusBps: 2500n, installments, intervalMs: 15_000, firstDelayMs: 5_000, reserve: 3_000_000n,
+      bonusBps: 2500n, vestingDurationMs, vestingDelayMs: 5_000, reserve: 3_000_000n,
     });
     await opening.sign({ signers: merchant.wallet });
     expect(opening.missing.map((k) => k.keyHash)).toEqual([platform.key]);
@@ -68,12 +68,12 @@ it.runIf(live)("settles, delivers, sells, redeems and cancels Adelanto campaigns
     return { campaign, deadline };
   }
 
-  const { campaign, deadline } = await open(2, 40_000);
+  const { campaign, deadline } = await open(45_000, 40_000);
   await submit(await campaign.contribute(buyer.wallet, 20_000_000n));
   expect(await campaign.readCreditBalance(buyer.address)).toBe(0n);
   expect((await campaign.readState())?.datum.escrow).toBe(20_000_000n);
   expect((await campaign.readReceipts())[0].datum).toEqual({
-    buyer: buyer.key, principal: 20_000_000n, claimed: 0n,
+    buyer: buyer.key, principal: 20_000_000n,
   });
   await expect(campaign.settle(platform.wallet)).rejects.toThrow("deadline");
   await waitUntil(provider, deadline);
@@ -87,16 +87,23 @@ it.runIf(live)("settles, delivers, sells, redeems and cancels Adelanto campaigns
   ]));
   const state = (await campaign.readState())!.datum;
   expect(state.status.kind).toBe("settled");
-  const receipt = (await campaign.readReceipts())[0];
-  const next = creditSchedule(state, receipt.datum, deadline - 1).nextUnlock!;
-  await waitUntil(provider, next);
-  await submit(await campaign.deliver(platform.wallet, receipt.utxo.input));
-  const remaining = (await campaign.readReceipts())[0];
-  expect(remaining.datum.claimed).toBe(12_500_000n);
-  expect(await campaign.readCreditBalance(buyer.address)).toBe(12_500_000n);
-  await waitUntil(provider, next + state.terms.intervalMs);
-  await submit(await campaign.deliver(platform.wallet, remaining.utxo.input));
   expect(await campaign.readReceipts()).toHaveLength(0);
+  expect(await campaign.readCreditBalance(buyer.address)).toBe(0n);
+  const [lock] = await campaign.readVestings();
+  expect(lock.remaining).toBe(25_000_000n);
+  expect(lock.datum.beneficiary).toEqual({ kind: "key", hash: buyer.key });
+  expect(lock.datum.endTime - lock.datum.startTime).toBe(45_000);
+  await expect(campaign.claim(platform.wallet, lock.utxo.input)).rejects.toThrow("beneficiary wallet");
+  await waitUntil(provider, lock.datum.startTime + 12_000);
+  await submit(await campaign.claim(buyer.wallet, lock.utxo.input));
+  const [remaining] = await campaign.readVestings();
+  const claimed = await campaign.readCreditBalance(buyer.address);
+  expect(claimed).toBeGreaterThan(0n);
+  expect(remaining.remaining).toBe(25_000_000n - claimed);
+  await expect(campaign.claim(buyer.wallet, lock.utxo.input)).rejects.toThrow("current reference");
+  await waitUntil(provider, lock.datum.endTime);
+  await submit(await campaign.claim(buyer.wallet, remaining.utxo.input));
+  expect(await campaign.readVestings()).toHaveLength(0);
   expect(await campaign.readCreditBalance(buyer.address)).toBe(25_000_000n);
   await submit(await campaign.transfer(buyer.wallet, secondBuyer.address, 1_000_000n));
   await submit(await campaign.list(buyer.wallet, 3_000_000n, 2_000_000n));
@@ -112,7 +119,7 @@ it.runIf(live)("settles, delivers, sells, redeems and cancels Adelanto campaigns
   expect(await campaign.readOffers()).toHaveLength(0);
   expect(await campaign.readCreditBalance(secondBuyer.address)).toBe(0n);
 
-  const { campaign: cancelled } = await open(1, 120_000);
+  const { campaign: cancelled } = await open(15_000, 120_000);
   const contributions = Array.from({ length: maxCampaignReceipts }, (_, index) => ({
     holder: index % 2 === 0 ? buyer : secondBuyer,
     principal: BigInt(7 + index) * 1_000_000n,

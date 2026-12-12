@@ -2,8 +2,9 @@
 
 Adelanto lets a merchant raise money by pre-selling credits for future
 purchases at that merchant. The fundraising target is informational. The
-merchant receives one payment at settlement, and customers receive their credits
-in installments. This spec describes the Aiken validator and its web flow.
+merchant receives one payment at settlement, and customers can claim credits
+as they vest linearly. This spec describes the Aiken validator and the intended
+web flow.
 
 ## Actors and terms
 
@@ -12,24 +13,24 @@ merchant checks and reviews. The merchant and the platform sign to open a
 campaign. The approved terms are immutable within this logic version and
 include the merchant and payout addresses, treasury and fee, informational
 target, optional contribution cap in ADA, deadline, credit bonus, reserve,
-installment count and interval, and the nonnegative delay before the first
-installment. Later reputation changes apply to future approvals.
+vesting duration, and the nonnegative delay before vesting starts. Later
+reputation changes apply to future approvals.
 
-An original buyer contributes ADA and receives a nontransferable receipt.
-Anyone may submit delivery after credits unlock, with fees and collateral
-funded by the submitter. The recipient receives transferable credit tokens
-that only the issuing merchant can redeem. Other holders may receive the
-credits by transfer or marketplace sale.
+An original buyer contributes ADA and receives a nontransferable receipt
+containing the buyer's key hash and contribution principal.
+The buyer signs to claim vested credits. Upon claiming, they receive
+transferable credit tokens that only the issuing merchant can redeem. Other
+holders may receive the credits by transfer or marketplace sale.
 
 ## Campaign lifecycle
 
 | Operation | Conditions and result |
 | --- | --- |
 | Open | Approved by the merchant and platform while unpaused, before the deadline. The campaign enters Fundraising. |
-| Contribute | A buyer signs and deposits principal into escrow before the deadline, while unpaused and within the campaign cap. One receipt is created per contribution. The validator allows at most eight contribution receipts per campaign so all refund outputs can be handled together in a cancellation. |
-| Settle | Anyone may settle once at or after the deadline. The transaction pays the platform fee and all net proceeds to the merchant, even below the target. A zero-contribution campaign closes without a payout. Settlement records its time and leaves credit deliveries to later transactions. |
+| Contribute | A buyer signs and deposits principal into escrow before the deadline, while unpaused and within the campaign cap. One receipt is created per contribution. The validator allows at most eight contribution receipts per campaign so settlement or cancellation can consume them together. |
+| Settle | Anyone may settle once at or after the deadline. The transaction pays the platform fee and all net proceeds to the merchant, even below the target. It consumes and burns all receipts and mints their full credit balances into separate ContractsLibrary Linear Vesting outputs. A zero-contribution campaign closes without a payout or credit issuance. |
 | Cancel and refund | The platform signs while the campaign is still Fundraising, including after its deadline if settlement has not occurred. The same transaction spends and burns every receipt and pays its original buyer the full principal and receipt deposit. The platform keeps no fee. Buyers do not sign. An empty campaign needs no refund outputs. |
-| Deliver credits | After settlement, any submitter may deliver the entire unlocked and undelivered balance of one receipt. The output goes to the buyer recorded on the receipt. No buyer signature is required. |
+| Claim vested credits | The original buyer signs to withdraw up to the vested, unclaimed balance. The vesting contract keeps the unvested balance locked. After vesting ends, the buyer can withdraw the whole remainder at any time. |
 | Transfer or resell | The holder can transfer issued credits or list them. A sale pays the seller and delivers the listed credits to the buyer in one transaction. |
 | Redeem | The holder and issuing merchant authorize redemption. The redeemed tokens are burned, and the merchant provides goods or services off chain. |
 
@@ -40,32 +41,35 @@ campaigns from a merchant who stops fulfilling credits.
 
 ## Credit schedule and payments
 
-The first installment unlocks at settlement time plus the approved first
-delay, which may be zero. Later installments unlock at the approved
-interval. The schedule applies to principal and bonus. The receipted
-face value in atomic units is
-`floor(principal × (10,000 + bonus_bps) / 10,000)`. After `k` of `n`
-installments unlock, the cumulative amount is
-`floor(face_value × k / n)`. Delivery issues that cumulative amount minus the
-amount previously delivered. The final installment absorbs rounding, and
-missed installments accumulate.
+The campaign datum stores the schedule as `vesting_delay_ms` (zero or greater)
+and `vesting_duration_ms` (strictly positive). Vesting starts at the settlement
+time plus the delay and ends one duration later. The credit amount for each
+receipt in atomic units is
+`floor(principal × (10,000 + bonus_bps) / 10,000)`. At the start, zero is
+claimable. During vesting, the cumulative vested amount is
+`floor(face_value × elapsed / duration)`. At the end, the full face value
+has vested. Each claim can withdraw what has vested minus what was already
+claimed.
 
-No token is issued before it can be used. A successful delivery consumes
-the receipt and recreates it with the updated amount, or burns it and returns
-its deposit when complete. Changing the wallet balance by trading or redeeming
-credits has no effect on the amount previously issued.
+Settlement requires one distinct output per receipt at the Linear Vesting
+script address, even for identical contributions by the same buyer. Each
+output holds exactly the receipt's credit amount in campaign tokens and
+carries at least the receipt deposit in ADA. The deposit follows the vesting
+output and the buyer can take the remainder with the final claim. The buyer
+is both beneficiary and locker. The library requires a recovery timestamp
+after the end, so settlement sets it one millisecond later. Both spending
+paths require the buyer's authorization, and the claim path remains available
+after that timestamp.
 
 Payout and commission outputs are tagged with the state input reference.
-Each refund, credit delivery and receipt deposit is tagged with its own
-receipt input reference and payment purpose. Thus one output cannot satisfy
-two buyers' claims, even when their receipts belong to the same wallet.
-The mint map must match the selected transition exactly. A refund is
-available only in the cancellation transaction, and cancellation must account
-for the entire escrow and every outstanding receipt.
+Refunds are tagged with their receipt input reference. The mint map must
+match the selected transition exactly. A refund is available only in the
+cancellation transaction, which accounts for all escrow and outstanding
+receipts.
 
 The deadline bounds contribution and settlement validity. Settlement uses
 a finite validity window of up to five minutes and records its lower bound.
-A delivery uses its own finite lower bound to check unlock dates. Fees,
+A claim uses its own finite lower bound to compute the vested balance. Fees,
 collateral and minimum-ADA top-ups are funded separately from principal.
 
 ## ContractsLibrary composition and upgrades
@@ -77,6 +81,10 @@ The CIP-57 blueprint exposes three script purposes for Adelanto.
 | `campaign.campaign.mint` | Registry Settings NFT policy, then asset name | Stable minting policy. Forwards to the registered version. |
 | `campaign.campaign.spend` | Same as mint | Stable spending address. Forwards to the registered version. |
 | `campaign.campaign_logic.withdraw` | Original merchant seed reference, campaign Settings NFT policy and asset name, registry Settings NFT policy and asset name | Versioned logic. A zero withdrawal validates every delegated spend and mint. |
+
+Settlement uses the precompiled Linear Vesting validator bundled with
+`@contracts-library/meshjs` 0.2.0 and the datum type from the pinned
+ContractsLibrary Aiken package.
 
 Use a separate ContractsLibrary Settings registry per campaign. Its
 `current` value is a map with exactly one entry, from the stable campaign
@@ -90,6 +98,10 @@ offers, or validate their migration. Registry governance controls the rules
 for existing funds, so its authority can replace the protections enforced by
 the current logic. A previous deployment without this forwarder cannot be
 upgraded through the registry.
+
+This development version changes the encoding of campaign terms, contribution
+receipts, spend redeemers, and payment tags. Use a fresh deployment for this
+version.
 
 A separate campaign Settings reference supplies the fee, treasury, current
 platform key, pause flag and bonus ceiling when relevant. Creation consumes
@@ -105,9 +117,9 @@ the seller's signature and returns its value. A marketplace delisting does
 not spend the listing.
 
 Campaign state updates serialize contributions, settlement, cancellation,
-deliveries and redemptions. The [MeshJS CLI](../off-chain/README.md)
-constructs and submits these transactions. Delivery is initiated manually in
-the CLI. A scheduled delivery job and its retry policy are deferred.
+and redemptions. Vesting claims spend the individual locks without consuming
+campaign state. The [MeshJS CLI](../off-chain/README.md) can build and submit
+linear-vesting settlement and claim transactions. Web support is pending.
 
 ## Flujo web
 
@@ -144,9 +156,10 @@ que es el momento más temprano en que la campaña puede liquidarse. Después
 son exactas. El recibo sale de la cadena cuando se entregó todo, así que la
 web deja de mostrar ese aporte.
 
-Una campaña puede liquidarse desde la web al vencer su plazo. El titular puede
-emitir las entregas habilitadas de sus recibos y solicitar el canje de créditos
-emitidos. El canje se envía cuando el titular y el comercio han firmado la
+En el flujo previsto, una campaña puede liquidarse desde la web al vencer su
+plazo. En Mis créditos, el titular ve cuánto puede retirar y firma para llevar
+ese saldo a su billetera. Puede solicitar el canje de los créditos retirados.
+El canje se envía cuando el titular y el comercio han firmado la
 misma transacción. La plataforma sigue controlando la cancelación y los
 reembolsos mediante las reglas descritas arriba.
 

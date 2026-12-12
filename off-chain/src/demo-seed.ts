@@ -1,5 +1,9 @@
 import type { OpeningTerms } from "./adelanto.js";
 
+type SeedSchedule =
+  | { vestingDurationSeconds: number; vestingDelaySeconds: number }
+  | { installments: number; intervalSeconds: number };
+
 /**
  * One campaign of the web demo, as written in the seed file. Amounts are in
  * ADA so the file reads like the screens it fills.
@@ -16,14 +20,32 @@ export type SeedCampaign = {
     bonusBps: number;
     /** How long the campaign takes contributions, counted from its opening. */
     closesInHours: number;
-    installments: number;
-    intervalSeconds: number;
-  };
+  } & SeedSchedule;
   /** What a demo buyer contributes right after the opening; 0 for nothing. */
   contributedAda: number;
 };
 
 const campaignId = /^[a-z0-9][a-z0-9-]{0,79}$/;
+const positiveWhole = (value: number) => Number.isSafeInteger(value) && value > 0;
+
+function vestingTimes(terms: SeedSchedule) {
+  if ("vestingDurationSeconds" in terms) {
+    const vestingDurationMs = terms.vestingDurationSeconds * 1000;
+    const vestingDelayMs = terms.vestingDelaySeconds * 1000;
+    if (!positiveWhole(terms.vestingDurationSeconds) || !Number.isSafeInteger(terms.vestingDelaySeconds) ||
+        terms.vestingDelaySeconds < 0 || !positiveWhole(vestingDurationMs + vestingDelayMs)) {
+      throw new Error("vestingDurationSeconds must be positive and vestingDelaySeconds nonnegative, both whole and in range");
+    }
+    return { vestingDurationMs, vestingDelayMs };
+  }
+
+  const vestingDurationMs = terms.installments * terms.intervalSeconds * 1000;
+  if (!positiveWhole(terms.installments) || !positiveWhole(terms.intervalSeconds) ||
+      !positiveWhole(vestingDurationMs)) {
+    throw new Error("installments and intervalSeconds must define a positive duration in range");
+  }
+  return { vestingDurationMs, vestingDelayMs: 0 };
+}
 
 /** ADA to lovelace. Rejects what is not a whole number of lovelace. */
 export function lovelace(ada: number): bigint {
@@ -47,7 +69,6 @@ export function parseSeed(raw: unknown, maxBonusBps: bigint): SeedCampaign[] {
     const fail = (problem: string): never => {
       throw new Error(`Seed ${label}: ${problem}`);
     };
-    const whole = (value: unknown) => Number.isSafeInteger(value) && (value as number) > 0;
     const amount = (value: unknown, name: string): bigint => {
       if (typeof value !== "number") fail(`${name} must be a number of ADA`);
       try {
@@ -71,11 +92,13 @@ export function parseSeed(raw: unknown, maxBonusBps: bigint): SeedCampaign[] {
     if (!Number.isSafeInteger(terms.bonusBps) || terms.bonusBps < 0 || BigInt(terms.bonusBps) > maxBonusBps) {
       fail(`bonusBps must be between 0 and ${maxBonusBps}`);
     }
-    if (typeof terms.closesInHours !== "number" || !(terms.closesInHours > 0) || !whole(Math.round(terms.closesInHours * 3_600_000))) {
+    if (typeof terms.closesInHours !== "number" || !(terms.closesInHours > 0) || !positiveWhole(Math.round(terms.closesInHours * 3_600_000))) {
       fail("closesInHours must be positive");
     }
-    if (!whole(terms.installments) || !whole(terms.intervalSeconds)) {
-      fail("installments and intervalSeconds must be positive whole numbers");
+    try {
+      vestingTimes(terms);
+    } catch (error) {
+      fail((error as Error).message);
     }
     if (cap !== null && contributed > cap) fail("contributedAda exceeds capAda");
     return entry;
@@ -90,8 +113,6 @@ export function seedTerms(seed: SeedCampaign, now: number): Omit<OpeningTerms, "
     cap: terms.capAda === null ? null : lovelace(terms.capAda),
     bonusBps: BigInt(terms.bonusBps),
     deadline: now + Math.round(terms.closesInHours * 3_600_000),
-    installments: terms.installments,
-    intervalMs: terms.intervalSeconds * 1000,
-    firstDelayMs: 0,
+    ...vestingTimes(terms),
   };
 }

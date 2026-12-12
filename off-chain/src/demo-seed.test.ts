@@ -34,9 +34,21 @@ describe("demo seed", () => {
     const now = 1_800_000_000_000;
     expect(seedTerms(campaign({}, { capAda: 150, closesInHours: 0.5 }), now)).toEqual({
       target: 100_000_000n, cap: 150_000_000n, bonusBps: 2500n, deadline: now + 1_800_000,
-      installments: 2, intervalMs: 15_000, firstDelayMs: 0,
+      vestingDurationMs: 30_000, vestingDelayMs: 0,
     });
     expect(seedTerms(campaign(), now).cap).toBeNull();
+  });
+
+  it("accepts a linear vesting duration and delay directly", () => {
+    const seed = campaign();
+    seed.terms = {
+      targetAda: 100, capAda: null, bonusBps: 2500, closesInHours: 24,
+      vestingDurationSeconds: 45, vestingDelaySeconds: 5,
+    };
+    expect(parseSeed([seed], MAX_BONUS)).toEqual([seed]);
+    expect(seedTerms(seed, 0)).toMatchObject({ vestingDurationMs: 45_000, vestingDelayMs: 5_000 });
+    seed.terms.vestingDelaySeconds = -1;
+    expect(() => parseSeed([seed], MAX_BONUS)).toThrow("vestingDelaySeconds");
   });
 
   it.each<[string, unknown]>([

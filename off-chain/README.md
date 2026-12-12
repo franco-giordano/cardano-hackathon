@@ -2,7 +2,8 @@
 
 The CLI reads and submits Adelanto transactions through MeshJS. It uses the
 CIP-57 blueprint built from the Aiken contracts and queries the configured
-indexer for live campaign state, receipts, offers and credit balances.
+indexer for live campaign state, receipts, vesting outputs, offers and credit
+balances.
 
 ## Run it on a local chain
 
@@ -24,12 +25,15 @@ Each run generates distinct platform, merchant and buyer wallets and funds
 them with the devnet faucet. The commands submit actual transactions to the
 local Cardano node and print their transaction hashes. The settlement flow
 raises 20 ADA against a 100 ADA target, waits for the deadline, pays the
-merchant, delivers the first installment and redeems part of it. The
+merchant, locks the credits in Linear Vesting, claims partway through the
+schedule and redeems some of the claimed credits. The
 cancellation flow returns the buyer's principal and receipt deposit.
 
 `adelanto demo web <seed.json> <folder>` opens the campaigns listed in a seed
 file and writes one `<id>.json` per campaign into the folder, for a web app
-to read. The web app's own `seed` task runs it; see the
+to read. Seed terms accept `vestingDurationSeconds` and `vestingDelaySeconds`.
+Existing seeds derive their duration from `installments × intervalSeconds`
+with zero delay. The web app's own `seed` task runs this command. See the
 [frontend guide](../frontend/README.md).
 
 The devnet task writes the connection into the root `.env`. With
@@ -54,16 +58,28 @@ just -f off-chain/Justfile adelanto wallet buyer 10
 
 just -f off-chain/Justfile adelanto settings-init /tmp/adelanto-settings.json 400 5000
 just -f off-chain/Justfile adelanto prepare /tmp/adelanto-settings.json /tmp/adelanto-campaign.json
-just -f off-chain/Justfile adelanto open /tmp/adelanto-campaign.json '<future UTC ISO timestamp>' 100000000 2500 2 60 0
+just -f off-chain/Justfile adelanto open /tmp/adelanto-campaign.json '<future UTC ISO timestamp>' 100000000 2500 120 0
 just -f off-chain/Justfile adelanto contribute /tmp/adelanto-campaign.json 20000000
 just -f off-chain/Justfile adelanto show /tmp/adelanto-campaign.json
 ```
 
-At the deadline, use `settle`. Then use `deliver` with the current receipt's
-`txhash#index` from `show`. Delivering consumes the receipt and gives any
-remaining entitlement a new reference. `show` also accepts a payment address
-to show that holder's issued balance and receipts. Use `cancel` before
-settlement to refund all buyers atomically. See `adelanto --help` for redemption,
+The opening example vests credits over 120 seconds with zero start delay.
+The duration and delay arguments are both in seconds. At the deadline, use
+`settle` to pay the merchant, burn the receipts and lock the credit balances.
+Use `show` to see each vesting output's `remaining` and `claimable` balances.
+It accepts a payment address to filter receipts and vesting outputs and show
+that wallet's issued balance.
+
+```sh
+just -f off-chain/Justfile adelanto settle /tmp/adelanto-campaign.json
+just -f off-chain/Justfile adelanto show /tmp/adelanto-campaign.json '<buyer address>'
+just -f off-chain/Justfile adelanto claim /tmp/adelanto-campaign.json '<vesting txhash#index>'
+```
+
+Use the current vesting `ref` from `show`. After a partial claim, `show`
+returns the new reference for the remaining balance. A buyer can also wait
+until the full balance has vested and claim it in one transaction. Use `cancel`
+before settlement to refund all buyers atomically. See `adelanto --help` for redemption,
 transfers and marketplace commands. Amounts are in lovelace and atomic credit
 units. For a tagged payment below the ledger's minimum output value, the
 transaction payer covers the difference in ADA. Deployment files hold public
@@ -76,8 +92,8 @@ command has access to both role wallets. The library returns an unsigned
 transaction for deployments that collect the signatures separately. Merchant
 reputation checks and any bonus floor belong to the platform's approval
 process. The contract's Settings still supplies the fee, treasury and bonus
-ceiling. The CLI commands for delivery and settlement use the platform wallet
-to pay the fee. The contract permits any funded submitter for those actions.
+ceiling. The CLI uses the platform wallet to pay for settlement and the
+beneficiary's buyer wallet to sign and pay for claims.
 
 Run the integration suite on a fresh Yaci chain with:
 

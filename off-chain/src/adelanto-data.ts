@@ -1,4 +1,4 @@
-import { addressToData, option, outputRefToData } from "@contracts-library/meshjs";
+import { addressToData, option, outputRefToData, type VestingDatum } from "@contracts-library/meshjs";
 import {
   type Data, deserializeDatum, mConStr, mConStr0, mConStr1,
   type PubKeyAddress, type ScriptAddress, serializeAddressObj, stringToHex,
@@ -29,9 +29,8 @@ export type CampaignTerms = {
   deadline: number;
   bonusBps: bigint;
   feeBps: bigint;
-  installments: number;
-  intervalMs: number;
-  firstDelayMs: number;
+  vestingDelayMs: number;
+  vestingDurationMs: number;
   reserve: bigint;
 };
 
@@ -48,7 +47,7 @@ export type CampaignState = {
   receipts: number;
 };
 
-export type CampaignReceipt = { buyer: string; principal: bigint; claimed: bigint };
+export type CampaignReceipt = { buyer: string; principal: bigint };
 export type CampaignOffer = { seller: string; price: bigint };
 
 // The forwarder exposes opaque Data in CIP-57. These encode the datum and
@@ -58,6 +57,7 @@ type DatumJson = {
   fields?: DatumJson[];
   int?: bigint | number | string;
   bytes?: string;
+  list?: DatumJson[];
 };
 
 function constructorIndex(data: DatumJson): number {
@@ -124,7 +124,7 @@ export function stateData(state: CampaignState): Data {
   return mConStr0([mConStr0([
     mConStr0([
       t.merchant, addressToData(t.payout), addressToData(t.treasury), t.target, option(t.cap, (x) => x),
-      t.deadline, t.bonusBps, t.feeBps, t.installments, t.intervalMs, t.firstDelayMs, t.reserve,
+      t.deadline, t.bonusBps, t.feeBps, t.vestingDelayMs, t.vestingDurationMs, t.reserve,
     ]),
     status, state.raised, state.escrow, state.receipts,
   ])]);
@@ -134,7 +134,7 @@ export function decodeState(utxo: UTxO, networkId: number): CampaignState {
   const [state] = fields(decodeInline(utxo), 0, 1);
   const [terms, status, raised, escrow, receipts] = fields(state, 0, 5);
   const [merchant, payout, treasury, target, cap, deadline, bonus, fee,
-    installments, interval, delay, reserve] = fields(terms, 0, 12);
+    delay, duration, reserve] = fields(terms, 0, 11);
   let campaignStatus: CampaignStatus;
   switch (constructorIndex(status)) {
     case 0: campaignStatus = { kind: "fundraising" }; break;
@@ -147,21 +147,20 @@ export function decodeState(utxo: UTxO, networkId: number): CampaignState {
       merchant: bytes(merchant), payout: address(payout, networkId), treasury: address(treasury, networkId),
       target: integer(target), cap: constructorIndex(cap) === 1 ? null : integer(fields(cap, 0, 1)[0]),
       deadline: safeNumber(deadline), bonusBps: integer(bonus), feeBps: integer(fee),
-      installments: safeNumber(installments), intervalMs: safeNumber(interval),
-      firstDelayMs: safeNumber(delay), reserve: integer(reserve),
+      vestingDelayMs: safeNumber(delay), vestingDurationMs: safeNumber(duration), reserve: integer(reserve),
     },
     status: campaignStatus, raised: integer(raised), escrow: integer(escrow), receipts: safeNumber(receipts),
   };
 }
 
 export function receiptData(receipt: CampaignReceipt): Data {
-  return mConStr1([mConStr0([receipt.buyer, receipt.principal, receipt.claimed])]);
+  return mConStr1([mConStr0([receipt.buyer, receipt.principal])]);
 }
 
 export function decodeReceipt(utxo: UTxO): CampaignReceipt {
   const [receipt] = fields(decodeInline(utxo), 1, 1);
-  const [buyer, principal, claimed] = fields(receipt, 0, 3);
-  return { buyer: bytes(buyer), principal: integer(principal), claimed: integer(claimed) };
+  const [buyer, principal] = fields(receipt, 0, 2);
+  return { buyer: bytes(buyer), principal: integer(principal) };
 }
 
 export function offerData(offer: CampaignOffer): Data {
@@ -178,35 +177,45 @@ export const spendAction = {
   contribute: (buyer: string, principal: bigint) => mConStr0([buyer, principal]),
   settle: mConStr1([]),
   cancel: mConStr(2, []),
-  deliver: (receipt: TxInput) => mConStr(3, [outputRefToData(receipt)]),
-  useReceipt: (campaign: TxInput) => mConStr(4, [outputRefToData(campaign)]),
-  redeem: (holder: string, amount: bigint) => mConStr(5, [holder, amount]),
-  buyOffer: (buyer: string) => mConStr(6, [buyer]),
-  withdrawOffer: mConStr(7, []),
+  useReceipt: (campaign: TxInput) => mConStr(3, [outputRefToData(campaign)]),
+  redeem: (holder: string, amount: bigint) => mConStr(4, [holder, amount]),
+  buyOffer: (buyer: string) => mConStr(5, [buyer]),
+  withdrawOffer: mConStr(6, []),
 };
 
 export const paymentPurpose = {
-  commission: 0, merchantProceeds: 1, principalRefund: 2, receiptDeposit: 3,
-  salePayment: 4, saleCredits: 5, returnedOffer: 6, creditDelivery: 7,
+  commission: 0, merchantProceeds: 1, principalRefund: 2,
+  salePayment: 3, saleCredits: 4, returnedOffer: 5,
 } as const;
 
 export function paymentTag(source: TxInput, purpose: keyof typeof paymentPurpose): Data {
   return mConStr0([outputRefToData(source), mConStr(paymentPurpose[purpose], [])]);
 }
 
-export function creditSchedule(state: CampaignState, receipt: CampaignReceipt, at: number) {
-  const { status, terms } = state;
-  const face = creditsFor(receipt.principal, { num: BPS + terms.bonusBps, den: BPS });
-  const firstAt = status.kind === "settled" ? status.at + terms.firstDelayMs : null;
-  const elapsed = firstAt === null ? -1 : at - firstAt;
-  const unlocked = elapsed < 0 ? 0 : Math.min(terms.installments, 1 + Math.floor(elapsed / terms.intervalMs));
-  const cumulative = face * BigInt(unlocked) / BigInt(terms.installments);
+export function creditFaceValue(principal: bigint, bonusBps: bigint): bigint {
+  return creditsFor(principal, { num: BPS + bonusBps, den: BPS });
+}
+
+/** Decode the single-credit, buyer-owned vesting outputs Adelanto creates. */
+export function decodeCreditVesting(utxo: UTxO, policyId: string): VestingDatum {
+  const [beneficiary, locker, bundle, start, end, recovery] = fields(decodeInline(utxo), 0, 6);
+  const buyer = bytes(fields(beneficiary, 0, 1)[0]);
+  if (!/^[0-9a-f]{56}$/.test(buyer) || bytes(fields(locker, 0, 1)[0]) !== buyer || bundle.list?.length !== 1) {
+    throw new Error("Unexpected Adelanto vesting beneficiary or bundle");
+  }
+  const [policy, name, quantity] = fields(bundle.list[0], 0, 3);
+  const total = integer(quantity);
+  const startTime = safeNumber(start);
+  const endTime = safeNumber(end);
+  const recoveryTime = safeNumber(recovery);
+  if (
+    bytes(policy) !== policyId || bytes(name) !== creditToken || total <= 0n ||
+    startTime >= endTime || recoveryTime !== endTime + 1
+  ) throw new Error("Unexpected Adelanto vesting asset or schedule");
+  const key = { kind: "key" as const, hash: buyer };
   return {
-    face,
-    claimed: receipt.claimed,
-    claimable: cumulative > receipt.claimed ? cumulative - receipt.claimed : 0n,
-    nextUnlock: firstAt !== null && unlocked < terms.installments
-      ? firstAt + unlocked * terms.intervalMs
-      : null,
+    beneficiary: key, locker: key,
+    vesting: [{ policyId, assetName: creditToken, total }],
+    startTime, endTime, recoveryTime,
   };
 }
