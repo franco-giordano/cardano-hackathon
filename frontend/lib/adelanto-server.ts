@@ -15,7 +15,7 @@ import {
 import type {
   CampanaEnRed, EnvioAdelanto, FirmaAdelanto, OperacionAdelanto, RedAdelanto,
 } from "./adelanto-live";
-import { buscarCampana } from "./campanas";
+import { buscarCampana, COMISION_BPS } from "./campanas";
 
 const campaignId = /^[a-z0-9][a-z0-9-]{0,79}$/;
 const draftId = /^[0-9a-f-]{36}$/;
@@ -252,7 +252,7 @@ async function prepararApertura(
   await topupOnDevnet(conexion.provider, treasury, "10");
   await topupOnDevnet(conexion.provider, treasury, "50");
   const settings = await launchAdelantoSettings(conexion, platform, {
-    treasury, feeBps: 400n, maxBonusBps: 5000n, paused: false,
+    treasury, feeBps: COMISION_BPS, maxBonusBps: 5000n, paused: false,
   }, 60_000);
   await settings.built.sign();
   await settings.built.submit();
