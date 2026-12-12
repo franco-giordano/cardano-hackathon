@@ -1,5 +1,5 @@
 import {
-  claimParts, delegateInvocationParts, launchParts, outputRefToData, registryToData,
+  claimParts, delegateInvocationParts, launchParts, outputRefToData, readRegistry, registryApplyParts, registryProposeParts, registryToData,
   settingsScript, settingsScriptAddress, slotStart, vestedQuantity, type VestingDatum,
   vestingDatumToData, vestingScriptAddress,
 } from "@contracts-library/meshjs";
@@ -13,7 +13,7 @@ import {
 import {
   type CampaignOffer, type CampaignReceipt, type CampaignSettings, type CampaignState,
   type CampaignTerms, creditFaceValue, creditToken, decodeCampaignSettings, decodeCreditVesting, decodeOffer,
-  decodeReceipt, decodeState, maxCampaignReceipts, offerData, paymentTag, receiptData,
+  decodeReceipt, decodeRegistryProposal, decodeState, offerData, paymentTag, receiptData,
   receiptToken, settingsData, spendAction, stateData, stateToken,
 } from "./adelanto-data.js";
 import { bundledBlueprint, findValidator, LANGUAGE_VERSION } from "./blueprint.js";
@@ -204,6 +204,58 @@ export class AdelantoCampaign {
     return serializeAddressObj(pubKeyAddress(keyHash), this.networkId);
   }
 
+  async readUpgrade() {
+    const { active, proposal } = await this.upgradeRegistry();
+    return { policyId: this.policyId, active, compiled: this.logicHash, proposal };
+  }
+
+  async proposeUpgrade(wallet: TxWallet): Promise<BuiltTx> {
+    const [{ utxo, active, proposal }, now, current] = await Promise.all([
+      this.upgradeRegistry(), this.now(), this.readState(),
+    ]);
+    if (!current) throw new Error("Campaign state not found");
+    if (active === this.logicHash) throw new Error("The compiled logic is already active");
+    if (proposal) throw new Error("The registry already has a pending proposal");
+    const params = settingsParams(this.deployment.registry);
+    return this.builder.build([
+      certificate.legacyStakeRegistration({ stake: { type: "SCRIPT", value: this.logicHash } }),
+      ...registryProposeParts({
+        script: settingsScript(params),
+        settingsUtxo: utxo,
+        datum: { current: registryToData(new Map([[this.policyId, active]])), next: null, nextApply: null },
+        registry: new Map([[this.policyId, this.logicHash]]),
+        validFrom: now,
+        proposeAuth: params.proposeAuth,
+        applyDelay: params.applyDelay,
+        ttlMs: 90_000,
+      }),
+    ], { payer: wallet });
+  }
+
+  async applyUpgrade(wallet: TxWallet): Promise<BuiltTx> {
+    const [{ utxo, active, proposal }, now] = await Promise.all([this.upgradeRegistry(), this.now()]);
+    if (proposal?.logicHash !== this.logicHash) throw new Error("The registry has no proposal for the compiled logic");
+    if (now < proposal.applyAt) {
+      throw new Error(`The proposal can be applied from ${new Date(proposal.applyAt).toISOString()}, once the chain reaches that time`);
+    }
+    const params = settingsParams(this.deployment.registry);
+    return this.builder.build(registryApplyParts({
+      script: settingsScript(params),
+      settingsUtxo: utxo,
+      datum: {
+        current: registryToData(new Map([[this.policyId, active]])),
+        next: registryToData(new Map([[this.policyId, proposal.logicHash]])),
+        nextApply: proposal.applyAt,
+      },
+      validFrom: now,
+      applyAuth: params.applyAuth,
+    }), { payer: wallet });
+  }
+
+  async readSettings(): Promise<CampaignSettings> {
+    return decodeCampaignSettings(await settingsOutput(this.provider, this.settings), this.networkId);
+  }
+
   async readState(): Promise<ChainOutput<CampaignState> | null> {
     const [utxo] = await this.provider.fetchAddressUTxOs(this.address, this.stateUnit);
     return utxo ? { utxo, datum: decodeState(utxo, this.networkId) } : null;
@@ -300,7 +352,7 @@ export class AdelantoCampaign {
     const raised = datum.raised + principal;
     if (
       principal <= 0n || datum.status.kind !== "fundraising" || now >= datum.terms.deadline ||
-      datum.receipts >= maxCampaignReceipts || (datum.terms.cap !== null && raised > datum.terms.cap)
+      (datum.terms.cap !== null && raised > datum.terms.cap)
     ) throw new Error("Campaign cannot accept this contribution");
     if (decodeCampaignSettings(settings, this.networkId).paused) throw new Error("Contributions are paused");
     return this.build(wallet, [
@@ -315,60 +367,61 @@ export class AdelantoCampaign {
   }
 
   async settle(wallet: TxWallet): Promise<BuiltTx> {
-    const [{ datum, utxo }, receipts, now] = await Promise.all([
-      this.current(), this.readReceipts(), this.now(),
-    ]);
+    const [{ datum, utxo }, now] = await Promise.all([this.current(), this.now()]);
     if (datum.status.kind !== "fundraising" || now < datum.terms.deadline) {
       throw new Error("Settlement requires a fundraising campaign at or after its deadline");
     }
-    if (
-      receipts.length !== datum.receipts ||
-      receipts.reduce((sum, { datum: receipt }) => sum + receipt.principal, 0n) !== datum.escrow
-    ) throw new Error("Settlement requires all current receipts. Retry after the indexer catches up");
     const { terms, escrow } = datum;
-    const startTime = now + terms.vestingDelayMs;
-    const endTime = startTime + terms.vestingDurationMs;
-    const recoveryTime = endTime + 1;
-    if (!Number.isSafeInteger(recoveryTime)) throw new Error("Vesting schedule is out of range");
-    const entries = receipts.map((receipt) => ({
-      ...receipt, face: creditFaceValue(receipt.datum.principal, terms.bonusBps),
-    }));
-    const total = entries.reduce((sum, { face }) => sum + face, 0n);
-    const { params } = await this.builder.chain();
-    const address = vestingScriptAddress(this.networkId);
-    const locks = entries.map(({ utxo: receipt, datum: { buyer }, face }) => {
-      const key = { kind: "key" as const, hash: buyer };
-      const vesting: VestingDatum = {
-        beneficiary: key, locker: key, startTime, endTime, recoveryTime,
-        vesting: [{ policyId: this.policyId, assetName: creditToken, total: face }],
-      };
-      const value = { lovelace: lovelace(receipt), [this.creditUnit]: face };
-      const lock = { address, value, datum: { type: "inline" as const, data: vestingDatumToData(vesting) } };
-      const part = output(lock);
-      const minimum = minCoin(part, params);
-      return [
-        this.spend(receipt, spendAction.useReceipt(utxo.input)),
-        minimum > value.lovelace ? output({ ...lock, value: { ...value, lovelace: minimum } }) : part,
-      ];
-    });
+    if (!Number.isSafeInteger(now + terms.vestingDelayMs + terms.vestingDurationMs + 1)) {
+      throw new Error("Vesting schedule is out of range");
+    }
     return this.build(wallet, [
       this.spend(utxo, spendAction.settle),
       validity({ from: now, until: now + validityMs }),
       await this.payAda(utxo, "commission", terms.treasury, protocolFee(escrow, terms.feeBps)),
       await this.payAda(utxo, "merchantProceeds", terms.payout, merchantPayout(escrow, terms.feeBps)),
-      locks,
-      receipts.length ? this.mint(mConStr1([]), { [creditToken]: total, [receiptToken]: -BigInt(receipts.length) }) : [],
       this.stateOutput({ ...datum, status: { kind: "settled", at: now }, escrow: 0n, receipts: 0 }),
     ]);
   }
 
-  async cancel(platformWallet: TxWallet): Promise<BuiltTx> {
-    const [{ datum, utxo }, receipts, settings, now] = await Promise.all([
-      this.current(), this.readReceipts(), settingsOutput(this.provider, this.settings), this.now(),
+  async activate(wallet: TxWallet, ref: TxInput): Promise<BuiltTx> {
+    const [{ datum, utxo }, receipt, { params }] = await Promise.all([
+      this.current(), this.receipt(ref), this.builder.chain(),
     ]);
-    if (datum.status.kind !== "fundraising" || receipts.length !== datum.receipts) {
-      throw new Error("Cancellation requires a fundraising campaign and all its current receipts");
-    }
+    if (datum.status.kind !== "settled") throw new Error("Coupons can only be activated after settlement");
+    const { terms } = datum;
+    const startTime = datum.status.at + terms.vestingDelayMs;
+    const endTime = startTime + terms.vestingDurationMs;
+    const recoveryTime = endTime + 1;
+    if (!Number.isSafeInteger(recoveryTime)) throw new Error("Vesting schedule is out of range");
+
+    const face = creditFaceValue(receipt.datum.principal, terms.bonusBps);
+    const key = { kind: "key" as const, hash: receipt.datum.buyer };
+    const vesting: VestingDatum = {
+      beneficiary: key, locker: key, startTime, endTime, recoveryTime,
+      vesting: [{ policyId: this.policyId, assetName: creditToken, total: face }],
+    };
+    const deposit = lovelace(receipt.utxo);
+    const lock = {
+      address: vestingScriptAddress(this.networkId),
+      value: { lovelace: deposit, [this.creditUnit]: face },
+      datum: { type: "inline" as const, data: vestingDatumToData(vesting) },
+    };
+    const part = output(lock);
+    const minimum = minCoin(part, params);
+    return this.build(wallet, [
+      referenceInput({ utxo }),
+      this.spend(receipt.utxo, spendAction.activateReceipt(utxo.input)),
+      this.mint(mConStr1([]), { [creditToken]: face, [receiptToken]: -1n }),
+      minimum > deposit ? output({ ...lock, value: { ...lock.value, lovelace: minimum } }) : part,
+    ]);
+  }
+
+  async cancel(platformWallet: TxWallet): Promise<BuiltTx> {
+    const [{ datum, utxo }, settings, now] = await Promise.all([
+      this.current(), settingsOutput(this.provider, this.settings), this.now(),
+    ]);
+    if (datum.status.kind !== "fundraising") throw new Error("Cancellation requires a fundraising campaign");
     const { platform } = decodeCampaignSettings(settings, this.networkId);
     if (paymentKey((await this.builder.readPayer(platformWallet)).changeAddress) !== platform) {
       throw new Error("Cancellation requires the platform wallet");
@@ -378,15 +431,24 @@ export class AdelantoCampaign {
       guard.pubKey({ keyHash: platform }),
       referenceInput({ utxo: settings }),
       validity({ until: now + validityMs }),
-      await Promise.all(receipts.map(async (receipt) => [
-        this.spend(receipt.utxo, spendAction.useReceipt(utxo.input)),
-        await this.payAda(
-          receipt.utxo, "principalRefund", this.creditAddress(receipt.datum.buyer),
-          receipt.datum.principal + lovelace(receipt.utxo),
-        ),
-      ])),
-      receipts.length ? this.mint(mConStr1([]), { [receiptToken]: -BigInt(receipts.length) }) : [],
-      this.stateOutput({ ...datum, status: { kind: "cancelled" }, escrow: 0n, receipts: 0 }),
+      this.stateOutput({ ...datum, status: { kind: "cancelled" } }),
+    ]);
+  }
+
+  async refund(wallet: TxWallet, ref: TxInput): Promise<BuiltTx> {
+    const [{ datum, utxo }, receipt] = await Promise.all([this.current(), this.receipt(ref)]);
+    if (datum.status.kind !== "cancelled" || datum.receipts <= 0 || receipt.datum.principal > datum.escrow) {
+      throw new Error("Refunds require a cancelled campaign with outstanding escrow");
+    }
+    return this.build(wallet, [
+      this.spend(utxo, spendAction.refundReceipt),
+      this.spend(receipt.utxo, spendAction.useReceipt(utxo.input)),
+      await this.payAda(
+        receipt.utxo, "principalRefund", this.creditAddress(receipt.datum.buyer),
+        receipt.datum.principal + lovelace(receipt.utxo),
+      ),
+      this.mint(mConStr1([]), { [receiptToken]: -1n }),
+      this.stateOutput({ ...datum, escrow: datum.escrow - receipt.datum.principal, receipts: datum.receipts - 1 }),
     ]);
   }
 
@@ -494,10 +556,27 @@ export class AdelantoCampaign {
     throw new Error("The holder has insufficient issued campaign credits");
   }
 
+  private async upgradeRegistry() {
+    const utxo = await settingsOutput(this.provider, this.registry);
+    const registry = readRegistry(utxo);
+    const active = registry.get(this.policyId);
+    if (!active || registry.size !== 1) throw new Error("Expected a registry dedicated to this campaign");
+    return { utxo, active, proposal: decodeRegistryProposal(utxo, this.policyId) };
+  }
+
   private async current(): Promise<ChainOutput<CampaignState>> {
     const current = await this.readState();
     if (!current) throw new Error("Campaign state not found. Open the campaign first");
     return current;
+  }
+
+  private async receipt(ref: TxInput): Promise<ChainOutput<CampaignReceipt>> {
+    const utxo = (await this.provider.fetchUTxOs(ref.txHash, ref.outputIndex)).find((output) => sameRef(output.input, ref));
+    if (!utxo || utxo.output.address !== this.address ||
+        utxo.output.amount.length !== 2 || lovelace(utxo, this.receiptUnit) !== 1n) {
+      throw new Error(`Campaign receipt ${formatOutputRef(ref)} not found`);
+    }
+    return { utxo, datum: decodeReceipt(utxo) };
   }
 
   private async offer(ref: TxInput): Promise<ChainOutput<CampaignOffer>> {

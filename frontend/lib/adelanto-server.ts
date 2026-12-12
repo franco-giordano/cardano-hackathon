@@ -6,7 +6,7 @@ import { cacheLife, cacheTag, revalidateTag } from "next/cache";
 import {
   AdelantoCampaign, type AdelantoConnection, type AdelantoDeployment, BPS, type BuiltTx, MeshWallet, TxBuilder,
   chainTime, type CampaignState, type CampaignTerms, creditsFor, formatOutputRef, hasBundledBlueprint,
-  launchAdelantoSettings, linearVested, maxCampaignReceipts, paymentFor, paymentKey, prepareAdelantoCampaign,
+  launchAdelantoSettings, linearVested, paymentFor, paymentKey, prepareAdelantoCampaign,
 } from "cardano-hackathon-off-chain";
 import {
   type ChainProvider, loadConnectionEnv, resolveNetwork, topupOnDevnet, waitForTx,
@@ -17,7 +17,7 @@ import type {
   AdelantoNetwork, AdelantoOperation, AdelantoSignRequest, AdelantoSubmission, ChainCampaign, ChainReceipt,
   VestingSchedule,
 } from "./adelanto-live";
-import { FEE_BPS } from "./campaigns";
+import { FEE_BPS, findCampaign } from "./campaigns";
 import { chainOf, storageFor, workspace } from "./storage";
 import { type Draft, type AdelantoStorage } from "./storage/types";
 import { sendDraft } from "./submission";
@@ -175,10 +175,9 @@ function keyOfAddress(address: string, network: AdelantoNetwork) {
 }
 
 /**
- * When a campaign's credits vest. The settlement writes these two moments in
- * every vesting output: its own time plus the delay, and one duration later.
- * Settlement can only come at or after the deadline, so until it does the
- * schedule counts from the deadline and gives the earliest dates.
+ * Vesting starts at settlement plus the delay. Activation uses that same
+ * schedule for every receipt. Until settlement, the deadline gives the
+ * earliest possible start.
  */
 function vestingOf(terms: CampaignTerms, settledAt: number | null): VestingSchedule {
   const start = (settledAt ?? terms.deadline) + terms.vestingDelayMs;
@@ -190,7 +189,7 @@ function vestingTerms(weeks: number) {
   return { vestingDurationMs: weeks * 7 * 86_400_000, vestingDelayMs: 0 };
 }
 
-/** The receipts of an open campaign, of every buyer: each visitor is given their own out of one answer. */
+/** Outstanding receipts, shared by the wallet views of this campaign. */
 async function readContributions(read: CampaignRead) {
   "use cache";
   cacheLife(CAMPAIGN_LIFE);
@@ -223,29 +222,22 @@ async function readBalance(read: CampaignRead, address: string) {
   return (await campaignForReading(read).readCreditBalance(address)).toString();
 }
 
-/**
- * The contributions of one buyer. An open campaign holds them as receipts,
- * with nothing issued yet. The settlement turns each receipt into a vesting
- * output with all its credits, which the buyer claims as they vest. A
- * cancelled campaign refunded its receipts and has none.
- */
 async function readReceipts(
   read: CampaignRead, now: number, status: ChainCampaign["status"], bonusBps: bigint, holder: string,
 ): Promise<ChainReceipt[]> {
   const rate = { num: BPS + bonusBps, den: BPS };
-  if (status === "fundraising") {
-    const contributions = await readContributions(read);
-    return contributions.filter(({ buyer }) => buyer === holder).map(({ ref, principal }) => {
-      const credits = creditsFor(principal, rate).toString();
-      return { ref, principal: principal.toString(), credits, claimed: "0", pending: credits, available: "0" };
-    });
-  }
-  if (status !== "settled") return [];
-  const vestings = await readVestings(read);
-  return vestings.filter(({ beneficiary }) => beneficiary === holder).map(({ ref, total, remaining, start, end }) => {
-    // As the vesting validator counts it: what is left, less what has not vested yet.
+  const [contributions, vestings] = await Promise.all([
+    readContributions(read),
+    status === "settled" ? readVestings(read) : [],
+  ]);
+  const pending: ChainReceipt[] = contributions.filter(({ buyer }) => buyer === holder).map(({ ref, principal }) => {
+    const credits = status === "cancelled" ? "0" : creditsFor(principal, rate).toString();
+    return { kind: "receipt", ref, principal: principal.toString(), credits, claimed: "0", pending: credits, available: "0" };
+  });
+  const active: ChainReceipt[] = vestings.filter(({ beneficiary }) => beneficiary === holder).map(({ ref, total, remaining, start, end }) => {
     const unvested = total - linearVested(total, start, end, now);
     return {
+      kind: "vesting",
       ref,
       // The vesting output keeps the credits, not what was paid for them.
       principal: paymentFor(total, rate).toString(),
@@ -255,6 +247,18 @@ async function readReceipts(
       available: (remaining > unvested ? remaining - unvested : 0n).toString(),
     };
   });
+  return [...pending, ...active];
+}
+
+async function readPlatform(read: CampaignRead) {
+  "use cache";
+  cacheLife(CAMPAIGN_LIFE);
+  cacheTag(tagOf(read.network, read.id));
+  try {
+    return (await campaignForReading(read).readSettings()).platform;
+  } catch {
+    return null;
+  }
 }
 
 /**
@@ -276,19 +280,23 @@ async function readState(read: CampaignRead): Promise<CampaignState | null> {
   }
 }
 
-async function readCampaign(reading: Reading, id: string, address: string | null): Promise<ChainCampaign | null> {
+async function readCampaign(
+  reading: Reading, id: string, address: string | null, includeCancellation = false,
+): Promise<ChainCampaign | null> {
   const record = await readRecord(reading.storage, id);
   if (!record) return null;
   const { presentation } = record;
+  const seededCampaign = presentation.photo === `/shops/${id}.jpg` ? findCampaign(id) : undefined;
   const read = { network: reading.network, id, deployment: record.deployment,
     revision: await reading.storage.submissions.revision(id) };
   const state = await readState(read);
   if (!state) return null;
   const { terms } = state;
   const holder = address ? keyOfAddress(address, reading.publicNetwork) : null;
-  const [receipts, balance] = await Promise.all([
+  const [receipts, balance, platform] = await Promise.all([
     holder ? readReceipts(read, reading.now, state.status.kind, terms.bonusBps, holder) : [],
     address ? readBalance(read, address) : "0",
+    includeCancellation && holder && state.status.kind === "fundraising" ? readPlatform(read) : null,
   ]);
   const settledAt = state.status.kind === "settled" ? state.status.at : null;
   return {
@@ -296,8 +304,8 @@ async function readCampaign(reading: Reading, id: string, address: string | null
     shop: presentation.shop,
     neighborhood: presentation.neighborhood,
     purpose: presentation.purpose,
-    photo: presentation.photo,
-    photoAlt: presentation.photoAlt,
+    photo: seededCampaign?.photo ?? presentation.photo,
+    photoAlt: seededCampaign?.photoAlt ?? presentation.photoAlt,
     status: state.status.kind,
     target: terms.target.toString(),
     raised: state.raised.toString(),
@@ -309,10 +317,11 @@ async function readCampaign(reading: Reading, id: string, address: string | null
     vesting: vestingOf(terms, settledAt),
     receiptDeposit: terms.reserve.toString(),
     canContribute: state.status.kind === "fundraising" && reading.now < terms.deadline &&
-      state.receipts < maxCampaignReceipts && (terms.cap === null || state.raised < terms.cap),
+      (terms.cap === null || state.raised < terms.cap),
     receipts,
     balance,
     isMerchant: holder === terms.merchant,
+    canCancel: holder !== null && holder === platform,
   };
 }
 
@@ -321,7 +330,7 @@ export async function catalog(id: string | null, address: string | null) {
   const clock = await readClock();
   const reading: Reading = { ...clock, publicNetwork: networkOf(env), storage: campaignStorage(clock.network) };
   if (id) {
-    const campaign = await readCampaign(reading, id, address);
+    const campaign = await readCampaign(reading, id, address, true);
     if (!campaign) throw new AdelantoError("Esta campaña todavía no está abierta en esta red.", 404);
     return { network: reading.publicNetwork, campaigns: [campaign] };
   }
@@ -420,7 +429,7 @@ export async function prepare(body: RequestBody): Promise<AdelantoSignRequest> {
   const connection = await connect();
   const address = field(body, "address");
   const key = keyOfAddress(address, connection.publicNetwork);
-  const op = field(body, "operation", /^(open|contribute|settle|claim|redeem)$/) as AdelantoOperation | "open";
+  const op = field(body, "operation", /^(open|contribute|settle|cancel|activate|refund|claim|redeem)$/) as AdelantoOperation | "open";
   const utxos = await connection.provider.fetchAddressUTxOs(address);
   if (!utxos.length) throw new AdelantoError(`Tu billetera no tiene fondos en ${connection.publicNetwork.name}.`);
   const payer = { getChangeAddress: async () => address, getUtxos: async () => utxos };
@@ -449,6 +458,16 @@ export async function prepare(body: RequestBody): Promise<AdelantoSignRequest> {
     case "settle":
       built = await campaign.settle(payer);
       break;
+    case "cancel":
+      built = await campaign.cancel(payer);
+      break;
+    case "activate":
+    case "refund": {
+      const match = outputRef.exec(field(body, "receipt", outputRef))!;
+      const ref = { txHash: match[1], outputIndex: Number(match[2]) };
+      built = op === "activate" ? await campaign.activate(payer, ref) : await campaign.refund(payer, ref);
+      break;
+    }
     case "claim": {
       const ref = outputRef.exec(field(body, "vesting", outputRef))!;
       built = await campaign.claim(payer, { txHash: ref[1], outputIndex: Number(ref[2]) });

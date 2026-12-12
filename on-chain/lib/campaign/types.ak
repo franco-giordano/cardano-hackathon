@@ -10,8 +10,6 @@ pub const credit_token = "ADELANTO_CREDIT"
 
 pub const basis_points = 10_000
 
-pub const max_receipts = 8
-
 pub type Terms {
   merchant: VerificationKeyHash,
   payout: Address,
@@ -69,6 +67,8 @@ pub type SpendAction {
   Redeem { holder: VerificationKeyHash, amount: Int }
   BuyOffer { buyer: VerificationKeyHash }
   WithdrawOffer
+  RefundReceipt
+  ActivateReceipt { campaign_ref: OutputReference }
 }
 
 pub type PaymentPurpose {

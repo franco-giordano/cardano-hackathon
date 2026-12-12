@@ -1,6 +1,6 @@
 begin;
 create extension if not exists pgtap with schema extensions;
-select plan(14);
+select plan(15);
 
 select ok(not has_table_privilege('anon', 'public.campaigns', 'SELECT'), 'anon cannot read campaigns');
 select ok(not has_table_privilege('authenticated', 'public.transaction_drafts', 'SELECT'), 'authenticated cannot read drafts');
@@ -18,6 +18,9 @@ select throws_ok($$insert into public.campaigns (chain, id, deployment, shop, ne
 values ('preprod', 'cafe', '{}', '', '', '', '')$$, '23505', null, 'slug is unique per chain');
 select lives_ok($$insert into public.transaction_drafts (id, chain, campaign_id, operation, stage, merchant, tx, expires_at)
 values (gen_random_uuid(), 'preprod', 'unpublished', 'open', 'payer', '', '{}', now())$$, 'opening draft can precede a campaign');
+select lives_ok($$insert into public.transaction_drafts (id, chain, campaign_id, operation, stage, merchant, tx, expires_at)
+select gen_random_uuid(), 'preprod', 'cafe', operation, 'payer', '', '{}', now()
+from (values ('cancel'), ('activate'), ('refund')) as operations(operation)$$, 'cancellation, activation and refund drafts are accepted');
 select throws_ok($$insert into public.transaction_drafts (id, chain, campaign_id, operation, stage, merchant, tx, expires_at)
 values (gen_random_uuid(), 'preprod', 'cafe', 'invalid', 'payer', '', '{}', now())$$, '23514', null, 'invalid draft operation is rejected');
 select throws_ok($$insert into public.transaction_drafts (id, chain, campaign_id, operation, stage, merchant, tx, expires_at)

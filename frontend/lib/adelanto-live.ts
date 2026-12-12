@@ -40,16 +40,11 @@ export type ChainCampaign = {
   receipts: ChainReceipt[];
   balance: string;
   isMerchant: boolean;
+  canCancel: boolean;
 };
 
-/**
- * One contribution of the connected wallet. While the campaign raises funds
- * it is the receipt. The settlement burns the receipt and locks its credits
- * in a vesting output, and from then on it is that output, until the wallet
- * has claimed everything and the output leaves the chain.
- */
 export type ChainReceipt = {
-  /** The receipt, or the vesting output a claim spends. It changes with every partial claim. */
+  kind: "receipt" | "vesting";
   ref: string;
   principal: string;
   /** Everything the contribution gives, bonus included. */
@@ -67,7 +62,7 @@ export type AdelantoCatalog = {
   campaigns: ChainCampaign[];
 };
 
-export type AdelantoOperation = "contribute" | "settle" | "claim" | "redeem";
+export type AdelantoOperation = "contribute" | "settle" | "cancel" | "activate" | "refund" | "claim" | "redeem";
 
 export type AdelantoSignRequest = {
   id: string;

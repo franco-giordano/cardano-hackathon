@@ -36,11 +36,12 @@ see the final terms before contributing. Reputation changes inform future
 approvals and do not rewrite an open campaign.
 
 The platform can cancel fundraising before the payout if it discovers fraud or
-learns that a merchant cannot fulfill credits. The cancellation transaction
-refunds every original buyer in full and returns their receipt deposits without
-requiring them to sign. This version accepts at most eight contributions per
-campaign to bound the size of that transaction. Raising less than the target
-is a normal outcome and does not cause refunds. Once the merchant has been paid, the campaign has no refund
+learns that a merchant cannot fulfill credits. Cancellation keeps the funds
+in escrow. Any payer can then process a receipt and return the principal and
+receipt deposit to the original buyer without the buyer's signature. The
+campaign can accept any number of contributions. Settlement and cancellation
+only update the campaign state, and receipt processing happens individually. Raising less than the target is a normal outcome and does not
+cause refunds. Once the merchant has been paid, the campaign has no refund
 reserve. If the merchant can no longer honor credits, customers bear that loss.
 Adelanto can remove marketplace listings and reject new campaigns from that
 merchant.
@@ -57,7 +58,7 @@ merchant.
 
 ## Implementation and verification
 
-Campaign contracts enforce escrow, settlement, atomic cancellation refunds,
+Campaign contracts enforce escrow, settlement, individual refunds after cancellation,
 credit issuance and redemptions. A timelocked ContractsLibrary Settings registry
 lets the platform upgrade campaign logic while keeping the same address and
 tokens. The platform handles merchant checks, reviews and offer discovery off

@@ -15,23 +15,19 @@ import { BUTTON_STYLE, GRID_STYLE, TITLE_STYLE } from "@/lib/styles";
 // are where they are spent, in the redemption.
 const DECIMALS = 2;
 
-/**
- * What a wallet holds in one campaign, in a few lines however many times it
- * contributed: the contributions add up. The settlement locks each one in a
- * vesting output of its own and a claim spends one of them, so claiming what
- * several have vested asks for one signature each, one after the other.
- */
 function Holding({ campaign, refresh }: { campaign: ChainCampaign; refresh: () => void }) {
   const claim = useTransaction(refresh);
   const [progress, setProgress] = useState<string>();
   const { receipts } = campaign;
+  const pending = receipts.filter((receipt) => receipt.kind === "receipt");
   const ready = receipts.filter((receipt) => BigInt(receipt.available) > 0n);
   const available = sumReceipts(receipts, "available");
   // What the day ends with: the schedule vests more before midnight than a
   // claim would bring right now.
+  const active = receipts.filter((receipt) => receipt.kind === "vesting");
   const byEndOfToday = vestedBy(
-    receipts.map((receipt) => receipt.credits), campaign.vesting, endOfDay(campaign.now),
-  ) - sumReceipts(receipts, "claimed");
+    active.map((receipt) => receipt.credits), campaign.vesting, endOfDay(campaign.now),
+  ) - sumReceipts(active, "claimed");
   const ends = campaign.vesting.end;
 
   async function withdraw() {
@@ -44,13 +40,26 @@ function Holding({ campaign, refresh }: { campaign: ChainCampaign; refresh: () =
     setProgress(undefined);
   }
 
+  async function processReceipts(operation: "activate" | "refund") {
+    for (const [i, receipt] of pending.entries()) {
+      setProgress(pending.length > 1 ? `Aporte ${i + 1} de ${pending.length}.` : undefined);
+      if (!await claim.start(campaign.id, operation, { receipt: receipt.ref })) {
+        refresh();
+        break;
+      }
+    }
+    setProgress(undefined);
+  }
+
   return (
     <section className="flex flex-col gap-space-sm border border-primary-container bg-surface-container-lowest p-space-md">
       <Link href={`/campana/${campaign.id}`} className="font-headline-sm text-headline-sm text-primary">
         {campaign.shop}
       </Link>
-      <p><strong>{formatCredits(campaign.balance, DECIMALS)} créditos</strong> para usar hoy</p>
-      {receipts.length > 0 && (
+      {campaign.status !== "cancelled" && (
+        <p><strong>{formatCredits(campaign.balance, DECIMALS)} créditos</strong> para usar hoy</p>
+      )}
+      {receipts.length > 0 && campaign.status !== "cancelled" && (
         <div className="flex flex-col gap-space-xs border-t border-outline-variant pt-space-sm">
           <p>
             Aportaste {formatAda(sumReceipts(receipts, "principal"), DECIMALS)}
@@ -70,6 +79,24 @@ function Holding({ campaign, refresh }: { campaign: ChainCampaign; refresh: () =
               <p>Terminan de habilitarse el {formatDay(ends)}.</p>
             </>
           )}
+        </div>
+      )}
+      {pending.length > 0 && campaign.status === "settled" && (
+        <div className="flex flex-col gap-space-xs">
+          <button type="button" className={BUTTON_STYLE.secondary} disabled={claim.busy || !!progress}
+            onClick={() => processReceipts("activate")}>
+            Activar {pending.length === 1 ? "cupón" : `${pending.length} cupones`}
+          </button>
+          <p>Podés retirar los créditos que ya se hayan habilitado después de activar el cupón.</p>
+        </div>
+      )}
+      {pending.length > 0 && campaign.status === "cancelled" && (
+        <div className="flex flex-col gap-space-xs">
+          <p>La campaña se canceló. Podés recuperar {formatAda(sumReceipts(pending, "principal"), DECIMALS)} más el depósito de cada recibo.</p>
+          <button type="button" className={BUTTON_STYLE.secondary} disabled={claim.busy || !!progress}
+            onClick={() => processReceipts("refund")}>
+            Solicitar {pending.length === 1 ? "reembolso" : `${pending.length} reembolsos`}
+          </button>
         </div>
       )}
       {ready.length > 0 && (

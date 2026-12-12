@@ -2,9 +2,10 @@
 
 Adelanto helps local shops fund a project by pre-selling credits customers can
 redeem at the shop. Customers contribute ADA to an on-chain escrow. When the
-campaign ends, settlement pays the shop after the platform fee and issues credits
-that vest over time. If the platform cancels before settlement, contributors get
-their deposits back in the same transaction.
+campaign ends, settlement pays the shop after the platform fee and starts the
+vesting schedule. Contributors activate their receipts to claim credits. If the
+platform cancels before settlement, contributors can recover their principal
+and receipt deposits through individual refunds.
 
 The project was scaffolded with [cardano-init](https://github.com/input-output-hk/cardano-init)
 and uses [ContractsLibrary](https://github.com/input-output-hk/contracts-library)
@@ -16,40 +17,16 @@ for campaign settings, the version registry, and linear vesting. See the
 - [Franco Giordano](https://github.com/franco-giordano)
 - [Nicolás Ferraro](https://github.com/NicoJFerraro)
 
-## Preprod deployment
+## Preprod demo
 
-**Taller del Sur** is a demo campaign for a carpentry workshop in Barracas. It
-opened with a target of 104 tADA and a 14.72% credit bonus. Its
-[public deployment record](frontend/.adelanto/preprod/taller-del-sur.json)
-contains the parameters used to derive the campaign scripts.
+The Preprod catalogue uses the example shops in
+[`frontend/seed/campaigns.json`](frontend/seed/campaigns.json). The seed opens
+real campaigns and submits the sample contributions on Cardano Preprod.
+Their deployment references and shop descriptions are published in Supabase.
 
-| Script | Preprod address | Policy ID or script hash |
-| --- | --- | --- |
-| Adelanto campaign (spend and mint) | `addr_test1wrzawgft8hwe7hfqs0p32jmh0xxg5w8azwnuz4tgh099ggg0jvxfx` | Policy ID `c5d7212b3ddd9f5d2083c3154b77798c8a38fd13a7c15568bbca5421` |
-| Adelanto campaign logic (withdrawal) | `stake_test17rd86vsc2zuhvyqw9ua444ghz4p85utndggvyzl2gxgy9lgygxtxv` | Script hash `da7d321850b976100e2f3b5ad51715427a71736a10c20bea419042fd` |
-| ContractsLibrary campaign Settings | `addr_test1wzkv3s9sgd2yr5szvrudp42t27acssxn95ledsxxaz998csc9jc40` | Policy ID `acc8c0b0435441d20260f8d0d54b57bb8840d32d3f96c0c6e88a53e2` |
-| ContractsLibrary version registry | `addr_test1wredupfhvlh7xrj8lwd5cprq8xv2ry0t3lq8qrqj3mp29sclndjxa` | Policy ID `f2de053767efe30e47fb9b4c04603998a191eb8fc0700c128ec2a2c3` |
-| ContractsLibrary Linear Vesting (used at settlement) | `addr_test1wq3dukum8kmu960hemu584wg5mnxwxf3zsege9nkya4ghvg0mmkaq` | Script hash `22de5b9b3db7c2e9f7cef943d5c8a6e667193114328c9676276a8bb1` |
-
-The deployment transactions are available on Cardanoscan.
-[Campaign Settings](https://preprod.cardanoscan.io/transaction/053b59adb1dd1a11a9253b3204941830ae164b67460c66532ab60017e0b8db1a) ·
-[Registry and logic registration](https://preprod.cardanoscan.io/transaction/8ad58877020863817f10b96f752d5d38e3159d9851201d6d1c957bccb7ecbac8) ·
-[Campaign opening](https://preprod.cardanoscan.io/transaction/684263a699c72d54abcb28d255f5661b7991fdbd013fad2c2edc7b83bda8cfbb)
-
-### Run the frontend on Preprod
-
-Provide your own Preprod `DEMETER_API_KEY` in `frontend/.env.local` or export it
-in your shell. See [`.env.example`](.env.example) for the shared network settings.
-Run this command from the repository root.
-
-```bash
-CARDANO_NETWORK=preprod INDEXER_URL='' just frontend
-```
-
-The demo route is [Taller del Sur](http://localhost:3000/campana/taller-del-sur).
-The current frontend still calls the previous credit schedule API, so the route
-returns an error with the current build. The campaign is live on Preprod and can
-be inspected through the Cardanoscan links above.
+Follow the [Preprod seed and import instructions](frontend/README.md#import-preprod-campaigns).
+For an existing campaign, use the
+[registry upgrade commands](off-chain/README.md#upgrade-an-existing-campaign).
 
 ## Architecture
 

@@ -1,14 +1,14 @@
 use aiken/collection/dict
-use aiken/collection/list
 use aiken/interval
 use campaign
 use campaign/rules
 use campaign/types.{
-  BuyOffer, CampaignDatum, Cancel, Cancelled, Commission, Contribute,
-  Contribution, Create, Fundraising, Listing, MerchantProceeds, Offer,
-  PaymentTag, PrincipalRefund, Receipt, Redeem, ReturnedOffer, SaleCredits,
-  SalePayment, Settle, Settled, State, Terms, UpdateSupply, UseReceipt,
-  WithdrawOffer, credit_token, max_receipts, receipt_token, state_token,
+  ActivateReceipt, BuyOffer, CampaignDatum, Cancel, Cancelled, Commission,
+  Contribute, Contribution, Create, Fundraising, Listing, MerchantProceeds,
+  Offer, PaymentTag, PrincipalRefund, Receipt, Redeem, RefundReceipt,
+  ReturnedOffer, SaleCredits, SalePayment, Settle, Settled, State, Terms,
+  UpdateSupply, UseReceipt, WithdrawOffer, credit_token, receipt_token,
+  state_token,
 }
 use campaign/vesting
 use cardano/address.{
@@ -388,26 +388,22 @@ fn vesting_output(datum, amount) {
 }
 
 fn settlement_tx() {
-  let update: Data = UpdateSupply
-  let base = receipt_tx(raised(), Settle)
+  let settle: Data = Settle
   Transaction {
-    ..base,
+    ..placeholder,
+    inputs: [state_input(raised())],
     outputs: [
       state_output(settled()),
       payment(state_ref(), Commission, platform, fee),
       payment(state_ref(), MerchantProceeds, merchant, principal - fee),
-      vesting_output(vesting_datum(deadline), face),
     ],
+    redeemers: [Pair(Spend(state_ref()), settle)],
     validity_range: interval.between(deadline, deadline + 100),
-    mint: assets.from_asset(test_policy_id, credit_token, face)
-      |> assets.add(test_policy_id, receipt_token, -1),
-    redeemers: [Pair(Mint(test_policy_id), update), ..base.redeemers],
   }
 }
 
-test settles_below_target_and_funds_vesting_without_buyer_signature() {
-  let tx = with_delegate(settlement_tx(), version_one)
-  logic_spend(tx, version_one)
+test settles_below_target_without_spending_receipts() {
+  logic_spend(with_delegate(settlement_tx(), version_one), version_one)
 }
 
 test accepts_settlement_at_maximum_validity_window() {
@@ -463,76 +459,97 @@ test rejects_settlement_before_deadline() fail {
 
 test rejects_incomplete_merchant_payout() fail {
   let tx = settlement_tx()
-  expect [campaign_state, commission, _, lock] = tx.outputs
+  expect [campaign_state, commission, _] = tx.outputs
   spend(
     State(raised()),
     Settle,
     state_ref(),
-    Transaction { ..tx, outputs: [campaign_state, commission, lock] },
+    Transaction { ..tx, outputs: [campaign_state, commission] },
   )
 }
 
-fn settle_with_lock(lock) {
-  let tx = settlement_tx()
-  expect [campaign_state, commission, payout, _] = tx.outputs
-  spend(
-    State(raised()),
-    Settle,
-    state_ref(),
-    Transaction { ..tx, outputs: [campaign_state, commission, payout, lock] },
+fn activation_tx(current, lock) {
+  let update: Data = UpdateSupply
+  let activate: Data = ActivateReceipt { campaign_ref: state_ref() }
+  Transaction {
+    ..placeholder,
+    inputs: [receipt_input()],
+    reference_inputs: [state_input(current)],
+    outputs: [lock],
+    mint: assets.from_asset(test_policy_id, credit_token, face)
+      |> assets.add(test_policy_id, receipt_token, -1),
+    redeemers: [
+      Pair(Spend(receipt_ref()), activate),
+      Pair(Mint(test_policy_id), update),
+    ],
+    validity_range: interval.after(deadline + vesting_duration),
+  }
+}
+
+fn activate_with_lock(lock) {
+  logic_spend(
+    with_delegate(activation_tx(settled(), lock), version_one),
+    version_one,
   )
 }
 
-test settlement_rejects_credits_sent_directly_to_buyer() fail {
-  settle_with_lock(key_output(buyer, reserve, face))
+test activates_after_vesting_ends_without_buyer_signature() {
+  activate_with_lock(vesting_output(vesting_datum(deadline), face))
 }
 
-test settlement_rejects_wrong_beneficiary() fail {
+test activation_requires_settled_state() fail {
+  mint(
+    UpdateSupply,
+    activation_tx(raised(), vesting_output(vesting_datum(deadline), face)),
+  )
+}
+
+test activation_rejects_credits_sent_directly_to_buyer() fail {
+  activate_with_lock(key_output(buyer, reserve, face))
+}
+
+test activation_rejects_wrong_beneficiary() fail {
   let datum = vesting_types.VestingDatum {
     ..vesting_datum(deadline),
     beneficiary: VerificationKey(other),
   }
-  settle_with_lock(vesting_output(datum, face))
+  activate_with_lock(vesting_output(datum, face))
 }
 
-test settlement_rejects_a_third_party_locker() fail {
+test activation_rejects_a_third_party_locker() fail {
   let datum = vesting_types.VestingDatum {
     ..vesting_datum(deadline),
     locker: VerificationKey(merchant),
   }
-  settle_with_lock(vesting_output(datum, face))
+  activate_with_lock(vesting_output(datum, face))
 }
 
-test settlement_rejects_wrong_start_time() fail {
-  settle_with_lock(vesting_output(vesting_datum(deadline - 1), face))
+test activation_rejects_wrong_start_time() fail {
+  activate_with_lock(vesting_output(vesting_datum(deadline - 1), face))
 }
 
-test settlement_rejects_wrong_end_time() fail {
+test activation_rejects_wrong_end_time() fail {
   let expected = vesting_datum(deadline)
   let datum = vesting_types.VestingDatum {
     ..expected,
     end_time: expected.end_time + 1,
     recovery_time: expected.recovery_time + 1,
   }
-  settle_with_lock(vesting_output(datum, face))
+  activate_with_lock(vesting_output(datum, face))
 }
 
-test settlement_rejects_an_underfunded_lock() fail {
-  settle_with_lock(vesting_output(vesting_datum(deadline), face - 1))
+test activation_rejects_an_underfunded_lock() fail {
+  activate_with_lock(vesting_output(vesting_datum(deadline), face - 1))
 }
 
-test settlement_uses_the_configured_delay_and_duration() {
-  let tx = settlement_tx()
-  let current = raised()
+test activation_uses_the_configured_delay_and_duration() {
+  let current = settled()
   let duration = vesting_duration + 17
   let terms = Terms {
     ..current.terms,
     vesting_delay_ms: vesting_delay,
     vesting_duration_ms: duration,
   }
-  let delayed = CampaignDatum { ..current, terms }
-  expect [_, commission, payout, _] = tx.outputs
-  let next = CampaignDatum { ..settled(), terms }
   let start_time = deadline + vesting_delay
   let end_time = start_time + duration
   let datum = vesting_types.VestingDatum {
@@ -540,97 +557,43 @@ test settlement_uses_the_configured_delay_and_duration() {
     end_time,
     recovery_time: end_time + 1,
   }
-  spend(
-    State(delayed),
-    Settle,
-    state_ref(),
-    Transaction {
-      ..tx,
-      inputs: [state_input(delayed), receipt_input()],
-      outputs: [
-        state_output(next),
-        commission,
-        payout,
-        vesting_output(datum, face),
-      ],
-    },
+  mint(
+    UpdateSupply,
+    activation_tx(
+      CampaignDatum { ..current, terms },
+      vesting_output(datum, face),
+    ),
   )
 }
 
-test settlement_rejects_a_lock_missing_the_receipt_deposit() fail {
+test activation_rejects_a_lock_missing_the_receipt_deposit() fail {
   let lock = vesting_output(vesting_datum(deadline), face)
-  settle_with_lock(
+  activate_with_lock(
     Output { ..lock, value: assets.add(lock.value, #"", #"", -1) },
   )
 }
 
-fn identical_receipts_settlement(receipt_count, lock_count) {
+test activation_rejects_multiple_receipts() fail {
+  let tx = activation_tx(
+    settled(),
+    vesting_output(vesting_datum(deadline), face),
+  )
+  let extra = Input {
+    ..receipt_input(),
+    output_reference: mock_output_reference(20),
+  }
+  mint(UpdateSupply, Transaction { ..tx, inputs: [extra, ..tx.inputs] })
+}
+
+test settles_a_campaign_with_a_thousand_receipts_without_reading_them() {
   let tx = settlement_tx()
-  let base = raised()
-  let terms = Terms { ..base.terms, cap: None }
-  let total_principal = receipt_count * principal
-  let current = CampaignDatum {
-    ..base,
-    terms,
-    raised: total_principal,
-    escrow: total_principal,
-    receipts: receipt_count,
-  }
-  let receipts = list.map(
-    list.range(1, receipt_count),
-    fn(index) {
-      Input {
-        output_reference: mock_output_reference(20 + index),
-        output: receipt_output(),
-      }
-    },
+  let current = CampaignDatum { ..raised(), receipts: 1000 }
+  spend(
+    State(current),
+    Settle,
+    state_ref(),
+    Transaction { ..tx, inputs: [state_input(current)] },
   )
-  let use_receipt: Data = UseReceipt { campaign_ref: state_ref() }
-  let settle: Data = Settle
-  let update: Data = UpdateSupply
-  let lock = vesting_output(vesting_datum(deadline), face)
-  let receipt_redeemers = list.map(
-    receipts,
-    fn(input) { Pair(Spend(input.output_reference), use_receipt) },
-  )
-  let next = CampaignDatum { ..settled(), terms, raised: total_principal }
-  let settlement = Transaction {
-    ..tx,
-    inputs: [state_input(current), ..receipts],
-    redeemers: [
-      Pair(Mint(test_policy_id), update),
-      Pair(Spend(state_ref()), settle),
-      ..receipt_redeemers
-    ],
-    outputs: [
-      state_output(next),
-      payment(state_ref(), Commission, platform, receipt_count * fee),
-      payment(
-        state_ref(),
-        MerchantProceeds,
-        merchant,
-        receipt_count * ( principal - fee ),
-      ),
-      ..list.repeat(lock, lock_count)
-    ],
-    mint: assets.from_asset(test_policy_id, credit_token, receipt_count * face)
-      |> assets.add(test_policy_id, receipt_token, -receipt_count),
-  }
-  forward_campaign_update(
-    with_delegate(settlement, version_one),
-    current,
-    settle,
-    receipts,
-    Receipt { buyer, principal },
-  )
-}
-
-test settles_a_full_campaign_with_separate_locks_for_identical_receipts() {
-  identical_receipts_settlement(max_receipts, max_receipts)
-}
-
-test one_lock_cannot_satisfy_two_receipts() fail {
-  identical_receipts_settlement(2, 1)
 }
 
 fn vesting_claim_tx(time, signers, claim_amount, remainder) {
@@ -715,23 +678,46 @@ test merchant_cannot_recover_unclaimed_credits() fail {
   linear.validate_cancel(vesting_datum(deadline), tx)
 }
 
+fn cancelled_with_escrow() {
+  CampaignDatum { ..raised(), status: Cancelled }
+}
+
 fn cancellation_tx() {
+  let cancel: Data = Cancel
   Transaction {
-    ..receipt_tx(raised(), Cancel),
+    ..placeholder,
+    inputs: [state_input(raised())],
     reference_inputs: [settings(True)],
+    outputs: [state_output(cancelled_with_escrow())],
+    validity_range: interval.after(deadline),
+    extra_signatories: [platform],
+    redeemers: [Pair(Spend(state_ref()), cancel)],
+  }
+}
+
+fn refund_tx() {
+  Transaction {
+    ..receipt_tx(cancelled_with_escrow(), RefundReceipt),
     outputs: [
       state_output(cancelled()),
       payment(receipt_ref(), PrincipalRefund, buyer, principal + reserve),
     ],
-    validity_range: interval.after(deadline),
-    extra_signatories: [platform],
     mint: assets.from_asset(test_policy_id, receipt_token, -1),
   }
 }
 
-test platform_cancels_and_refunds_without_buyers_signature() {
-  let tx = cancellation_tx()
-  mint(UpdateSupply, tx) && spend(State(raised()), Cancel, state_ref(), tx) && spend(
+test platform_cancels_without_spending_receipts() {
+  logic_spend(with_delegate(cancellation_tx(), version_one), version_one)
+}
+
+test refunds_without_buyers_signature() {
+  let tx = refund_tx()
+  mint(UpdateSupply, tx) && spend(
+    State(cancelled_with_escrow()),
+    RefundReceipt,
+    state_ref(),
+    tx,
+  ) && spend(
     Contribution(Receipt { buyer, principal }),
     UseReceipt { campaign_ref: state_ref() },
     receipt_ref(),
@@ -739,31 +725,22 @@ test platform_cancels_and_refunds_without_buyers_signature() {
   )
 }
 
-test cancellation_cannot_skip_a_receipt() fail {
+test refund_cannot_skip_payment() fail {
   spend(
-    State(raised()),
-    Cancel,
+    State(cancelled_with_escrow()),
+    RefundReceipt,
     state_ref(),
-    Transaction { ..cancellation_tx(), inputs: [state_input(raised())] },
+    Transaction { ..refund_tx(), outputs: [state_output(cancelled())] },
   )
 }
 
-test cancellation_cannot_skip_payment() fail {
+test refund_cannot_pay_the_wrong_buyer() fail {
   spend(
-    State(raised()),
-    Cancel,
-    state_ref(),
-    Transaction { ..cancellation_tx(), outputs: [state_output(cancelled())] },
-  )
-}
-
-test cancellation_cannot_pay_the_wrong_buyer() fail {
-  spend(
-    State(raised()),
-    Cancel,
+    State(cancelled_with_escrow()),
+    RefundReceipt,
     state_ref(),
     Transaction {
-      ..cancellation_tx(),
+      ..refund_tx(),
       outputs: [
         state_output(cancelled()),
         payment(receipt_ref(), PrincipalRefund, other, principal + reserve),
@@ -790,13 +767,19 @@ test cannot_cancel_after_payout() fail {
   )
 }
 
-test campaign_rejects_receipts_past_campaign_cap() fail {
-  let full = CampaignDatum { ..original(), receipts: max_receipts }
+test accepts_a_contribution_after_a_thousand_receipts() {
+  let current = CampaignDatum { ..original(), receipts: 1000 }
+  let next = CampaignDatum { ..raised(), receipts: 1001 }
+  let tx = contribution_tx()
   spend(
-    State(full),
+    State(current),
     Contribute { buyer, principal },
     state_ref(),
-    Transaction { ..contribution_tx(), inputs: [state_input(full)] },
+    Transaction {
+      ..tx,
+      inputs: [state_input(current)],
+      outputs: [state_output(next), receipt_output()],
+    },
   )
 }
 
@@ -898,7 +881,7 @@ test forwarder_rejects_the_previous_delegate_after_upgrade() fail {
 }
 
 test delegate_checks_both_state_and_receipt_spends_and_mint() {
-  let tx = cancellation_tx()
+  let tx = refund_tx()
   let update: Data = UpdateSupply
   let with_mint = Transaction {
     ..tx,
@@ -909,7 +892,7 @@ test delegate_checks_both_state_and_receipt_spends_and_mint() {
 }
 
 test delegate_rejects_an_extra_forwarded_input() fail {
-  let tx = cancellation_tx()
+  let tx = refund_tx()
   let extra = Input {
     output_reference: mock_output_reference(45),
     output: receipt_output(),
@@ -1024,75 +1007,35 @@ test owner_can_withdraw_listing_and_reclaim_deposit() {
   )
 }
 
-test cancel_at_receipt_limit_with_all_forwarders() {
-  let count = max_receipts
-  let each = principal / count
-  let current = CampaignDatum { ..raised(), receipts: count }
-  let cancel: Data = Cancel
-  let use_receipt: Data = UseReceipt { campaign_ref: state_ref() }
+test refund_with_all_forwarders() {
   let update: Data = UpdateSupply
-  let record = Receipt { buyer, principal: each }
-  let indices = list.range(20, 19 + count)
-  let inputs = list.map(
-    indices,
-    fn(index) {
-      Input {
-        output_reference: mock_output_reference(index),
-        output: script_output(
-          Contribution(record),
-          assets.from_lovelace(reserve)
-            |> assets.add(test_policy_id, receipt_token, 1),
-        ),
-      }
-    },
-  )
-  let outputs = list.map(
-    inputs,
-    fn(input) {
-      payment(input.output_reference, PrincipalRefund, buyer, each + reserve)
-    },
-  )
-  let redeemers = list.map(
-    inputs,
-    fn(input) { Pair(Spend(input.output_reference), use_receipt) },
-  )
+  let refund: Data = RefundReceipt
+  let use_receipt: Data = UseReceipt { campaign_ref: state_ref() }
+  let base = refund_tx()
   let tx = with_delegate(
     Transaction {
-      ..placeholder,
-      inputs: [state_input(current), ..inputs],
-      outputs: [state_output(cancelled()), ..outputs],
-      reference_inputs: [settings(False)],
-      extra_signatories: [platform],
-      redeemers: [
-        Pair(Spend(state_ref()), cancel),
-        Pair(Mint(test_policy_id), update),
-        ..redeemers
-      ],
-      mint: assets.from_asset(test_policy_id, receipt_token, -count),
+      ..base,
+      redeemers: [Pair(Mint(test_policy_id), update), ..base.redeemers],
     },
     version_one,
   )
-  forward_campaign_update(tx, current, cancel, inputs, record)
-}
-
-fn forward_campaign_update(
-  tx: Transaction,
-  current: CampaignDatum,
-  action: Data,
-  receipts: List<Input>,
-  receipt: Receipt,
-) -> Bool {
-  let datum: Data = State(current)
-  let receipt_datum: Data = Contribution(receipt)
-  let use_receipt: Data = UseReceipt { campaign_ref: state_ref() }
-  let update: Data = UpdateSupply
+  let datum: Data = State(cancelled_with_escrow())
+  let receipt_datum: Data = Contribution(Receipt { buyer, principal })
   and {
     campaign.campaign.spend(
       registry_policy,
       registry_name,
       Some(datum),
-      action,
+      refund,
       state_ref(),
+      tx,
+    ),
+    campaign.campaign.spend(
+      registry_policy,
+      registry_name,
+      Some(receipt_datum),
+      use_receipt,
+      receipt_ref(),
       tx,
     ),
     campaign.campaign.mint(
@@ -1101,19 +1044,6 @@ fn forward_campaign_update(
       update,
       test_policy_id,
       tx,
-    ),
-    list.all(
-      receipts,
-      fn(input) {
-        campaign.campaign.spend(
-          registry_policy,
-          registry_name,
-          Some(receipt_datum),
-          use_receipt,
-          input.output_reference,
-          tx,
-        )
-      },
     ),
     logic_spend(tx, version_one),
   }

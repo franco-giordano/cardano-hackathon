@@ -1,7 +1,8 @@
 "use client";
 
-import { Suspense } from "react";
+import { Suspense, useState } from "react";
 import Image from "next/image";
+import Link from "next/link";
 import { useParams } from "next/navigation";
 
 import { GoalBar, Stamp } from "@/components/bars";
@@ -25,6 +26,7 @@ function Content({ campaign, own, ownError, refresh }: {
   const vestingLength = scheduleLength(campaign.vesting);
   const closed = campaign.now >= campaign.deadline;
   const settlement = useTransaction(refresh);
+  const [confirmCancel, setConfirmCancel] = useState(false);
 
   // One column on a phone, in this order: the shop, the progress, the voucher,
   // your contribution, then how the credits arrive. From `lg` up the two
@@ -51,8 +53,7 @@ function Content({ campaign, own, ownError, refresh }: {
         </section>
 
         {/* On a phone it follows the voucher; from `lg` up it takes the wide
-            column, where its chart and its list have room. A cancelled
-            campaign burned its receipts when it refunded them. */}
+            column, where its chart and its list have room. */}
         {campaign.status !== "cancelled" && (
           <YourContribution campaign={own} error={ownError} className="order-1 lg:order-none" />
         )}
@@ -79,13 +80,13 @@ function Content({ campaign, own, ownError, refresh }: {
           <GoalBar percent={progress} />
           <p>Meta informativa · cierre {deadline}</p>
           {campaign.status === "settled" && <Stamp>Liquidada</Stamp>}
-          {campaign.status === "cancelled" && <Stamp>Cancelada con reembolso</Stamp>}
+          {campaign.status === "cancelled" && <Stamp>Cancelada</Stamp>}
         </section>
 
         {campaign.canContribute && <PurchaseVoucher campaign={campaign} refresh={refresh} />}
         {campaign.status === "fundraising" && !campaign.canContribute && (
           <section className="flex flex-col gap-space-sm">
-            <p>{closed ? "La campaña cerró. Ya se puede liquidar." : "La campaña alcanzó el máximo de aportes."}</p>
+            <p>{closed ? "La campaña cerró. Ya se puede liquidar." : "La campaña alcanzó el monto máximo de recaudación."}</p>
             {closed && (
               <button type="button" className={BUTTON_STYLE.primary} disabled={settlement.busy}
                 onClick={() => settlement.start(campaign.id, "settle")}>
@@ -93,6 +94,27 @@ function Content({ campaign, own, ownError, refresh }: {
               </button>
             )}
           </section>
+        )}
+        {campaign.status === "cancelled" && !!own?.receipts.length && (
+          <Link href="/mis-creditos" className={BUTTON_STYLE.secondary}>Solicitar reembolso</Link>
+        )}
+        {campaign.canCancel && (
+          confirmCancel ? (
+            <section className="flex flex-col gap-space-sm">
+              <p>La campaña se cerrará y los compradores podrán recuperar sus aportes.</p>
+              <button type="button" className={BUTTON_STYLE.secondary} disabled={settlement.busy}
+                onClick={async () => {
+                  if (await settlement.start(campaign.id, "cancel")) setConfirmCancel(false);
+                }}>
+                Confirmar cancelación
+              </button>
+              <button type="button" className={BUTTON_STYLE.secondary} disabled={settlement.busy}
+                onClick={() => setConfirmCancel(false)}>Volver</button>
+            </section>
+          ) : (
+            <button type="button" className={BUTTON_STYLE.secondary} disabled={settlement.busy}
+              onClick={() => setConfirmCancel(true)}>Cancelar campaña</button>
+          )
         )}
         <TransactionStatus notice={settlement.notice} hash={settlement.hash} />
       </div>

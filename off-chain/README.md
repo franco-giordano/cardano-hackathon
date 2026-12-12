@@ -25,7 +25,7 @@ Each run generates distinct platform, merchant and buyer wallets and funds
 them with the devnet faucet. The commands submit actual transactions to the
 local Cardano node and print their transaction hashes. The settlement flow
 raises 20 ADA against a 100 ADA target, waits for the deadline, pays the
-merchant, locks the credits in Linear Vesting, claims partway through the
+merchant, activates the receipt into Linear Vesting, claims partway through the
 schedule and redeems some of the claimed credits. The
 cancellation flow returns the buyer's principal and receipt deposit.
 
@@ -33,8 +33,12 @@ cancellation flow returns the buyer's principal and receipt deposit.
 file and writes one `<id>.json` per campaign into the folder, for a web app
 to read. Seed terms accept `vestingDurationSeconds` and `vestingDelaySeconds`.
 Existing seeds derive their duration from `installments × intervalSeconds`
-with zero delay. The web app's own `seed` task runs this command. See the
-[frontend guide](../frontend/README.md).
+with zero delay. The web app's own `seed` task runs this command.
+On Preprod, use `adelanto seed-preprod <seed.json> <folder>` with the configured
+platform, merchant and buyer wallets. This records the deployment before
+opening each campaign so a retry can continue from the same registry. It
+tops up the campaign's raised amount to the seed value if it is below it.
+See the [frontend guide](../frontend/README.md).
 
 The devnet task writes the connection into the root `.env`. With
 `INDEXER_URL` blank, manual commands use the configured public provider and
@@ -65,7 +69,8 @@ just -f off-chain/Justfile adelanto show /tmp/adelanto-campaign.json
 
 The opening example vests credits over 120 seconds with zero start delay.
 The duration and delay arguments are both in seconds. At the deadline, use
-`settle` to pay the merchant, burn the receipts and lock the credit balances.
+`settle` to pay the merchant and start the vesting schedule. Use `activate`
+to turn each receipt into a vesting output for its buyer.
 Use `show` to see each vesting output's `remaining` and `claimable` balances.
 It accepts a payment address to filter receipts and vesting outputs and show
 that wallet's issued balance.
@@ -73,13 +78,15 @@ that wallet's issued balance.
 ```sh
 just -f off-chain/Justfile adelanto settle /tmp/adelanto-campaign.json
 just -f off-chain/Justfile adelanto show /tmp/adelanto-campaign.json '<buyer address>'
+just -f off-chain/Justfile adelanto activate /tmp/adelanto-campaign.json '<receipt txhash#index>'
 just -f off-chain/Justfile adelanto claim /tmp/adelanto-campaign.json '<vesting txhash#index>'
 ```
 
 Use the current vesting `ref` from `show`. After a partial claim, `show`
 returns the new reference for the remaining balance. A buyer can also wait
 until the full balance has vested and claim it in one transaction. Use `cancel`
-before settlement to refund all buyers atomically. See `adelanto --help` for redemption,
+before settlement, then use `refund <campaign.json> <receipt txhash#index>`
+to return each buyer’s principal and deposit. See `adelanto --help` for redemption,
 transfers and marketplace commands. Amounts are in lovelace and atomic credit
 units. For a tagged payment below the ledger's minimum output value, the
 transaction payer covers the difference in ADA. Deployment files hold public
@@ -94,6 +101,37 @@ reputation checks and any bonus floor belong to the platform's approval
 process. The contract's Settings still supplies the fee, treasury and bonus
 ceiling. The CLI uses the platform wallet to pay for settlement and the
 beneficiary's buyer wallet to sign and pay for claims.
+
+## Upgrade an existing campaign
+
+Build the blueprint and use the campaign's deployment JSON. The CLI also
+accepts the web catalog file with its `deployment` wrapper. Use
+`PLATFORM_MNEMONIC` for the registry authority. The example below targets
+a seeded campaign in Preprod.
+
+```sh
+just build-on-chain
+export CARDANO_NETWORK=preprod
+export INDEXER_URL=''
+campaign=../frontend/.adelanto/preprod/cafe-lo-de-marta.json
+
+just -f off-chain/Justfile adelanto upgrade-status "$campaign"
+just -f off-chain/Justfile adelanto upgrade-propose "$campaign" --dry-run
+just -f off-chain/Justfile adelanto upgrade-propose "$campaign"
+just -f off-chain/Justfile adelanto upgrade-status "$campaign"
+```
+
+The proposal registers the compiled logic's reward credential and submits
+the registry update together. Once the chain reaches the reported
+`proposal.applyAt`, activate the proposal and confirm `active` matches
+`compiled`.
+
+```sh
+just -f off-chain/Justfile adelanto upgrade-apply "$campaign"
+just -f off-chain/Justfile adelanto upgrade-status "$campaign"
+```
+
+A dry run builds the transaction without signing or submitting it.
 
 Run the integration suite on a fresh Yaci chain with:
 

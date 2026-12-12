@@ -2,7 +2,6 @@ import { config as loadDotenv } from "dotenv";
 import { type BuiltTx, MeshWallet, YaciProvider } from "@meshsdk/core";
 import { expect, it } from "vitest";
 
-import { maxCampaignReceipts } from "./adelanto-data.js";
 import { launchAdelantoSettings, paymentKey, prepareAdelantoCampaign } from "./adelanto.js";
 import { hasBundledBlueprint } from "./blueprint.js";
 import { resolveNetwork, waitForTx, waitUntil } from "./node.js";
@@ -13,7 +12,7 @@ const url = process.env.INDEXER_URL?.trim();
 const required = Boolean(process.env.CARDANO_INIT_REQUIRE_DEVNET?.trim());
 const live = required || Boolean(url && hasBundledBlueprint());
 
-it.runIf(live)("settles, claims vested credits, sells, redeems and cancels Adelanto campaigns on Yaci", async () => {
+it.runIf(live)("settles, activates coupons, claims, sells, redeems and refunds Adelanto campaigns on Yaci", async () => {
   if (!hasBundledBlueprint()) throw new Error("Build the on-chain blueprint before running the Adelanto integration test");
   if (!url) throw new Error("The Adelanto integration test needs the Yaci indexer in INDEXER_URL");
   const adminUrl = process.env.YACI_ADMIN_URL?.trim();
@@ -88,11 +87,16 @@ it.runIf(live)("settles, claims vested credits, sells, redeems and cancels Adela
   ]));
   const state = (await campaign.readState())!.datum;
   expect(state.status.kind).toBe("settled");
-  expect(await campaign.readReceipts()).toHaveLength(0);
+  const [receipt] = await campaign.readReceipts();
+  expect(receipt.datum.buyer).toBe(buyer.key);
+  expect(await campaign.readVestings()).toHaveLength(0);
   expect(await campaign.readCreditBalance(buyer.address)).toBe(0n);
+  await submit(await campaign.activate(platform.wallet, receipt.utxo.input));
+  expect(await campaign.readReceipts()).toHaveLength(0);
   const [lock] = await campaign.readVestings();
   expect(lock.remaining).toBe(25_000_000n);
   expect(lock.datum.beneficiary).toEqual({ kind: "key", hash: buyer.key });
+  expect(lock.datum.startTime).toBe(state.status.kind === "settled" ? state.status.at + 5_000 : null);
   expect(lock.datum.endTime - lock.datum.startTime).toBe(45_000);
   await expect(campaign.claim(platform.wallet, lock.utxo.input)).rejects.toThrow("beneficiary wallet");
   await waitUntil(provider, lock.datum.startTime + 12_000);
@@ -120,28 +124,37 @@ it.runIf(live)("settles, claims vested credits, sells, redeems and cancels Adela
   expect(await campaign.readOffers()).toHaveLength(0);
   expect(await campaign.readCreditBalance(secondBuyer.address)).toBe(0n);
 
-  const { campaign: cancelled } = await open(15_000, 120_000);
-  const contributions = Array.from({ length: maxCampaignReceipts }, (_, index) => ({
+  const { campaign: cancelled } = await open(15_000, 150_000);
+  const contributions = Array.from({ length: 10 }, (_, index) => ({
     holder: index % 2 === 0 ? buyer : secondBuyer,
     principal: BigInt(7 + index) * 1_000_000n,
   }));
   for (const { holder, principal } of contributions) {
     await submit(await cancelled.contribute(holder.wallet, principal));
   }
-  await expect(cancelled.contribute(buyer.wallet, 1_000_000n)).rejects.toThrow("cannot accept");
-  const cancellation = await cancelled.cancel(platform.wallet);
-  await submit(cancellation);
-  const [cancelledState, finalReceipts, refunds] = await Promise.all([
-    cancelled.readState(), cancelled.readReceipts(), provider.fetchUTxOs(cancellation.txHash),
-  ]);
-  expect(cancelledState?.datum.status.kind).toBe("cancelled");
-  expect(finalReceipts).toHaveLength(0);
-  for (const { holder, principal } of contributions) {
-    expect(refunds).toEqual(expect.arrayContaining([
+  await submit(await cancelled.cancel(platform.wallet));
+  const cancelledState = (await cancelled.readState())!.datum;
+  expect(cancelledState.status.kind).toBe("cancelled");
+  expect(cancelledState.receipts).toBe(contributions.length);
+
+  const receipts = await cancelled.readReceipts();
+  expect(receipts).toHaveLength(contributions.length);
+  let escrow = contributions.reduce((sum, { principal }) => sum + principal, 0n);
+  expect(cancelledState.escrow).toBe(escrow);
+  for (const [index, receipt] of receipts.entries()) {
+    const { buyer, principal } = receipt.datum;
+    const refund = await cancelled.refund(platform.wallet, receipt.utxo.input);
+    await submit(refund);
+    expect(await provider.fetchUTxOs(refund.txHash)).toEqual(expect.arrayContaining([
       expect.objectContaining({ output: expect.objectContaining({
-        address: cancelled.creditAddress(holder.key),
+        address: cancelled.creditAddress(buyer),
         amount: [expect.objectContaining({ unit: "lovelace", quantity: String(principal + 3_000_000n) })],
       }) }),
     ]));
+    escrow -= principal;
+    expect((await cancelled.readState())!.datum).toMatchObject({
+      escrow, receipts: receipts.length - index - 1,
+    });
   }
+  expect(await cancelled.readReceipts()).toHaveLength(0);
 }, 420_000);
