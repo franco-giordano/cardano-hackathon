@@ -41,7 +41,7 @@ const reserve = 3_000_000n;
 /** The platform terms of the Settings the demos create. */
 const demoSettings = { feeBps: 400n, maxBonusBps: 5000n, paused: false };
 /** What the web reads for a campaign: its deployment and how to show the shop. */
-type Publication = { deployment: AdelantoDeployment; presentacion?: unknown };
+type Publication = { deployment: AdelantoDeployment; presentation?: unknown };
 
 function present(value: string | undefined, label: string): string {
   if (!value) throw new Error(`Missing ${label}`);
@@ -190,7 +190,7 @@ async function demoWeb(connection: AdelantoConnection, provider: ChainProvider, 
     const saved = existsSync(path) ? load<Publication | AdelantoDeployment>(path) : undefined;
     const deployment = saved && ("deployment" in saved ? saved.deployment : saved);
     if (deployment && await new AdelantoCampaign(connection, deployment).readState()) {
-      publish(path, { deployment, presentacion: seed.presentacion });
+      publish(path, { deployment, presentation: seed.presentation });
       console.log(`${seed.id} is already open`);
     } else {
       pending.push(seed);
@@ -215,7 +215,7 @@ async function demoWeb(connection: AdelantoConnection, provider: ChainProvider, 
     if (buyer && seed.contributedAda > 0) {
       await submit(provider, "Contribution", await campaign.contribute(buyer, lovelace(seed.contributedAda)));
     }
-    publish(pathOf(seed), { deployment: campaign.deployment, presentacion: seed.presentacion });
+    publish(pathOf(seed), { deployment: campaign.deployment, presentation: seed.presentation });
     console.log(`${seed.id} ready at ${pathOf(seed)}`);
   }
 }

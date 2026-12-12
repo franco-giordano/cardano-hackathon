@@ -2,81 +2,81 @@
 
 import { useRef } from "react";
 
-import { ada } from "@/lib/formato";
-import { useBilletera } from "./billetera-contexto";
+import { formatBalance } from "@/lib/format";
+import { useWallet } from "./wallet-context";
 
 const LACE_URL = "https://www.lace.io";
 const FAUCET_URL = "https://docs.cardano.org/cardano-testnets/tools/faucet";
 
-const enlace = "font-semibold text-primary-container underline underline-offset-4";
-const botonPrimario =
+const link = "font-semibold text-primary-container underline underline-offset-4";
+const primaryButton =
   "inline-flex min-h-[48px] w-full items-center justify-center gap-space-sm border-2 border-primary-container bg-primary-container px-space-md font-label-lg text-label-lg text-on-primary transition-colors hover:border-primary hover:bg-primary disabled:opacity-60";
 
-function abreviar(direccion: string): string {
-  return `${direccion.slice(0, 12)}…${direccion.slice(-6)}`;
+function shorten(address: string): string {
+  return `${address.slice(0, 12)}…${address.slice(-6)}`;
 }
 
 /**
  * The wallet button of the header and the sheet it opens: which wallets this
  * browser has, the connection, or how to get a wallet when there is none.
  */
-export function BotonBilletera() {
-  const { estado, reconectando, red, conectar, desconectar } = useBilletera();
-  const dialogo = useRef<HTMLDialogElement>(null);
-  const conectada = estado.paso === "conectada";
+export function WalletButton() {
+  const { state, reconnecting, network, connect, disconnect } = useWallet();
+  const dialog = useRef<HTMLDialogElement>(null);
+  const connected = state.step === "connected";
 
   return (
     <>
       <button
         type="button"
-        onClick={() => dialogo.current?.showModal()}
+        onClick={() => dialog.current?.showModal()}
         className={`min-h-[40px] border-2 border-primary-container px-space-md font-label-md text-label-md transition-colors ${
-          conectada
+          connected
             ? "bg-primary-container text-on-primary hover:bg-primary"
             : "bg-surface text-primary-container hover:bg-primary-container hover:text-on-primary"
         }`}
       >
-        {conectada
+        {connected
           ? "Billetera conectada"
-          : reconectando
+          : reconnecting
             ? "Conectando…"
             : "Conectar billetera"}
       </button>
 
       <dialog
-        ref={dialogo}
-        aria-labelledby="billetera-titulo"
+        ref={dialog}
+        aria-labelledby="wallet-title"
         className="m-auto w-[min(100vw-2rem,26rem)] border-2 border-primary-container bg-surface-container-lowest p-space-lg text-on-surface backdrop:bg-primary/40"
       >
         <div className="flex flex-col gap-space-md">
-          <h2 id="billetera-titulo" className="font-headline-sm text-headline-sm text-primary">
+          <h2 id="wallet-title" className="font-headline-sm text-headline-sm text-primary">
             Tu billetera
           </h2>
 
-          {red?.billeteraLocal && (
+          {network?.localWallet && (
             <p>
-              <a href={red.billeteraLocal} target="_blank" rel="noreferrer" className={enlace}>
+              <a href={network.localWallet} target="_blank" rel="noreferrer" className={link}>
                 Abrir la billetera del devnet
               </a>
               {" "}para crear una cuenta y cargar ADA de prueba.
             </p>
           )}
-          {estado.paso === "buscando" && (
+          {state.step === "searching" && (
             <p className="text-on-surface-variant">
-              {reconectando
+              {reconnecting
                 ? "Reconectando tu billetera…"
                 : "Buscando una billetera en este navegador…"}
             </p>
           )}
 
-          {estado.paso === "sin-conexion" && (
+          {state.step === "offline" && (
             <p role="alert" className="text-stamp-red">
               No se pudo cargar la conexión con billeteras. Revisá tu internet y
               recargá la página.
             </p>
           )}
 
-          {estado.paso === "sin-billetera" && !red?.billeteraLocal && (
+          {state.step === "no-wallet" && !network?.localWallet && (
             <>
               <p>
                 Para comprar créditos necesitás una billetera. Es una extensión
@@ -84,13 +84,13 @@ export function BotonBilletera() {
               </p>
               <ol className="flex list-decimal flex-col gap-space-sm pl-5">
                 <li>
-                  <a className={enlace} href={LACE_URL} target="_blank" rel="noreferrer">
+                  <a className={link} href={LACE_URL} target="_blank" rel="noreferrer">
                     Instalá Lace
                   </a>{" "}
-                  y elegí la red configurada{red ? ` (${red.nombre})` : ""}.
+                  y elegí la red configurada{network ? ` (${network.name})` : ""}.
                 </li>
                 <li>
-                  <a className={enlace} href={FAUCET_URL} target="_blank" rel="noreferrer">
+                  <a className={link} href={FAUCET_URL} target="_blank" rel="noreferrer">
                     Pedí plata de prueba
                   </a>{" "}
                   para tu billetera.
@@ -100,57 +100,57 @@ export function BotonBilletera() {
             </>
           )}
 
-          {(estado.paso === "elegir" || estado.paso === "conectando") && (
+          {(state.step === "choose" || state.step === "connecting") && (
             <>
               <p>Conectá tu billetera para comprar créditos y ver los que ya tenés.</p>
               <div className="flex flex-col gap-space-sm">
-                {estado.billeteras.map((b) => (
+                {state.wallets.map((w) => (
                   <button
-                    key={b.id}
+                    key={w.id}
                     type="button"
-                    className={botonPrimario}
-                    disabled={estado.paso === "conectando"}
-                    onClick={() => conectar(b)}
+                    className={primaryButton}
+                    disabled={state.step === "connecting"}
+                    onClick={() => connect(w)}
                   >
                     {/* Wallet icons are data URIs supplied by each extension. */}
                     {/* eslint-disable-next-line @next/next/no-img-element */}
-                    <img src={b.icon} alt="" width={22} height={22} />
-                    {estado.paso === "conectando" && estado.nombre === b.name
-                      ? `Conectando ${b.name}…`
-                      : `Conectar ${b.name}`}
+                    <img src={w.icon} alt="" width={22} height={22} />
+                    {state.step === "connecting" && state.name === w.name
+                      ? `Conectando ${w.name}…`
+                      : `Conectar ${w.name}`}
                   </button>
                 ))}
               </div>
-              {estado.paso === "elegir" && estado.error && (
+              {state.step === "choose" && state.error && (
                 <p role="alert" className="text-stamp-red">
-                  {estado.error}
+                  {state.error}
                 </p>
               )}
             </>
           )}
 
-          {estado.paso === "conectada" && (
+          {state.step === "connected" && (
             <>
               <div className="flex flex-col gap-space-xs">
                 <span className="font-label-md text-label-md text-on-surface-variant">
-                  Saldo en {estado.conexion.nombre}
+                  Saldo en {state.connection.name}
                 </span>
                 <span className="font-headline-lg text-headline-lg text-primary tabular-nums">
-                  {ada(estado.conexion.saldo)} {estado.conexion.redDePrueba ? "tADA" : "ADA"}
+                  {formatBalance(state.connection.balance)} {state.connection.isTestnet ? "tADA" : "ADA"}
                 </span>
                 <span
                   className="font-body-sm text-body-sm text-on-surface-variant"
-                  title={estado.conexion.direccion}
+                  title={state.connection.address}
                 >
-                  {abreviar(estado.conexion.direccion)}
+                  {shorten(state.connection.address)}
                 </span>
               </div>
-              {red && estado.conexion.redDePrueba !== (red.networkId === 0) && (
+              {network && state.connection.isTestnet !== (network.networkId === 0) && (
                 <p role="alert" className="text-stamp-red">
-                  Seleccioná {red.nombre} en tu billetera y volvé a conectar.
+                  Seleccioná {network.name} en tu billetera y volvé a conectar.
                 </p>
               )}
-              <button type="button" className={`${enlace} self-start`} onClick={desconectar}>
+              <button type="button" className={`${link} self-start`} onClick={disconnect}>
                 Desconectar
               </button>
             </>
@@ -158,7 +158,7 @@ export function BotonBilletera() {
 
           <button
             type="button"
-            onClick={() => dialogo.current?.close()}
+            onClick={() => dialog.current?.close()}
             className="min-h-[48px] border-2 border-primary-container bg-surface font-label-lg text-label-lg text-primary-container transition-colors hover:bg-primary-container hover:text-on-primary"
           >
             Cerrar

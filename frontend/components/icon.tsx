@@ -1,9 +1,9 @@
 // The few icons the screens use, drawn inline so they need no icon font and
 // never flash as text while one loads. 24 px grid, stroked in the text colour.
 
-const TRAZOS = {
+const STROKES = {
   // A shop front with its awning.
-  comercio: (
+  shop: (
     <>
       <path d="M3 9.500 4.800 4h14.400L21 9.500" />
       <path d="M3 9.500a3 3 0 0 0 6 0 3 3 0 0 0 6 0 3 3 0 0 0 6 0" />
@@ -12,28 +12,28 @@ const TRAZOS = {
     </>
   ),
   // A shield with a check: the buyer's protection.
-  protegido: (
+  protected: (
     <>
       <path d="M12 3 5 6v5c0 4.5 3 8.3 7 10 4-1.7 7-5.5 7-10V6l-7-3Z" />
       <path d="m9 12 2.2 2.2L15.5 10" />
     </>
   ),
-  volver: (
+  back: (
     <>
       <path d="M19 12H5" />
       <path d="m11 6-6 6 6 6" />
     </>
   ),
   // Viewfinder corners around a code, for scanning a customer's QR.
-  escanear: (
+  scan: (
     <>
       <path d="M4 8V5a1 1 0 0 1 1-1h3M16 4h3a1 1 0 0 1 1 1v3M20 16v3a1 1 0 0 1-1 1h-3M8 20H5a1 1 0 0 1-1-1v-3" />
       <path d="M8 8h3v3H8zM13 13h3v3h-3zM13 8h3M8 13v3h2" />
     </>
   ),
-  listo: <path d="m5 12.5 4.5 4.5L19 7.5" />,
+  done: <path d="m5 12.5 4.5 4.5L19 7.5" />,
   // A padlock: something the shop cannot choose yet.
-  candado: (
+  lock: (
     <>
       <path d="M6 11h12v9H6z" />
       <path d="M8.500 11V8a3.500 3.500 0 0 1 7 0v3" />
@@ -41,13 +41,13 @@ const TRAZOS = {
   ),
 } as const;
 
-export type NombreIcono = keyof typeof TRAZOS;
+export type IconName = keyof typeof STROKES;
 
-export function Icono({
-  nombre,
+export function Icon({
+  name,
   className,
 }: {
-  nombre: NombreIcono;
+  name: IconName;
   className?: string;
 }) {
   return (
@@ -63,7 +63,7 @@ export function Icono({
       strokeLinejoin="round"
       className={className}
     >
-      {TRAZOS[nombre]}
+      {STROKES[name]}
     </svg>
   );
 }

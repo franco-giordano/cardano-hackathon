@@ -3,17 +3,17 @@
 import { useState } from "react";
 import Link from "next/link";
 
-import { EstadoTransaccion, useCampanasEnRed, useTransaccion } from "@/components/adelanto-en-red";
-import { useBilletera } from "@/components/billetera-contexto";
-import { Encabezado, Pagina } from "@/components/encabezado";
+import { TransactionStatus, useChainCampaigns, useTransaction } from "@/components/chain-hooks";
+import { useWallet } from "@/components/wallet-context";
+import { Header, Page } from "@/components/header";
 import {
-  finDelDia, habilitados, mostrarAda, mostrarCreditos, mostrarDia, sumarRecibos, type CampanaEnRed,
+  endOfDay, vestedBy, formatAda, formatCredits, formatDay, sumReceipts, type ChainCampaign,
 } from "@/lib/adelanto-live";
-import { ESTILO_BOTON, ESTILO_GRILLA, ESTILO_TITULO } from "@/lib/estilos";
+import { BUTTON_STYLE, GRID_STYLE, TITLE_STYLE } from "@/lib/styles";
 
 // A summary reads in two places, cut and never rounded up. The exact amounts
 // are where they are spent, in the redemption.
-const DECIMALES = 2;
+const DECIMALS = 2;
 
 /**
  * What a wallet holds in one campaign, in a few lines however many times it
@@ -21,102 +21,102 @@ const DECIMALES = 2;
  * vesting output of its own and a claim spends one of them, so claiming what
  * several have vested asks for one signature each, one after the other.
  */
-function Tenencia({ campana, actualizar }: { campana: CampanaEnRed; actualizar: () => void }) {
-  const cobro = useTransaccion(actualizar);
-  const [avance, setAvance] = useState<string>();
-  const { recibos } = campana;
-  const listos = recibos.filter((recibo) => BigInt(recibo.disponibles) > 0n);
-  const disponibles = sumarRecibos(recibos, "disponibles");
+function Holding({ campaign, refresh }: { campaign: ChainCampaign; refresh: () => void }) {
+  const claim = useTransaction(refresh);
+  const [progress, setProgress] = useState<string>();
+  const { receipts } = campaign;
+  const ready = receipts.filter((receipt) => BigInt(receipt.available) > 0n);
+  const available = sumReceipts(receipts, "available");
   // What the day ends with: the schedule vests more before midnight than a
   // claim would bring right now.
-  const alFinalDeHoy = habilitados(
-    recibos.map((recibo) => recibo.creditos), campana.liberacion, finDelDia(campana.ahora),
-  ) - sumarRecibos(recibos, "recibidos");
-  const termina = campana.liberacion.fin;
+  const byEndOfToday = vestedBy(
+    receipts.map((receipt) => receipt.credits), campaign.vesting, endOfDay(campaign.now),
+  ) - sumReceipts(receipts, "claimed");
+  const ends = campaign.vesting.end;
 
-  async function retirar() {
+  async function withdraw() {
     // A claim replaces only the vesting output it spends, so the others keep
     // their reference and the list taken here stays good until the end.
-    for (const [i, recibo] of listos.entries()) {
-      setAvance(listos.length > 1 ? `Aporte ${i + 1} de ${listos.length}.` : undefined);
-      if (!await cobro.iniciar(campana.id, "claim", { vesting: recibo.ref })) break;
+    for (const [i, receipt] of ready.entries()) {
+      setProgress(ready.length > 1 ? `Aporte ${i + 1} de ${ready.length}.` : undefined);
+      if (!await claim.start(campaign.id, "claim", { vesting: receipt.ref })) break;
     }
-    setAvance(undefined);
+    setProgress(undefined);
   }
 
   return (
     <section className="flex flex-col gap-space-sm border border-primary-container bg-surface-container-lowest p-space-md">
-      <Link href={`/campana/${campana.id}`} className="font-headline-sm text-headline-sm text-primary">
-        {campana.comercio}
+      <Link href={`/campana/${campaign.id}`} className="font-headline-sm text-headline-sm text-primary">
+        {campaign.shop}
       </Link>
-      <p><strong>{mostrarCreditos(campana.saldo, DECIMALES)} créditos</strong> para usar hoy</p>
-      {recibos.length > 0 && (
+      <p><strong>{formatCredits(campaign.balance, DECIMALS)} créditos</strong> para usar hoy</p>
+      {receipts.length > 0 && (
         <div className="flex flex-col gap-space-xs border-t border-outline-variant pt-space-sm">
           <p>
-            Aportaste {mostrarAda(sumarRecibos(recibos, "principal"), DECIMALES)}
-            {recibos.length > 1 && ` en ${recibos.length} aportes`}.
+            Aportaste {formatAda(sumReceipts(receipts, "principal"), DECIMALS)}
+            {receipts.length > 1 && ` en ${receipts.length} aportes`}.
           </p>
-          <p>{mostrarCreditos(sumarRecibos(recibos, "pendientes"), DECIMALES)} créditos por retirar.</p>
-          {campana.liquidada === null ? (
+          <p>{formatCredits(sumReceipts(receipts, "pending"), DECIMALS)} créditos por retirar.</p>
+          {campaign.settledAt === null ? (
             <p>
               Empiezan a habilitarse cuando la campaña se liquide: como muy pronto,
-              el {mostrarDia(campana.liberacion.inicio)}.
+              el {formatDay(campaign.vesting.start)}.
             </p>
-          ) : campana.ahora < termina && (
+          ) : campaign.now < ends && (
             <>
-              {alFinalDeHoy > disponibles && (
-                <p>Al final de hoy vas a poder retirar {mostrarCreditos(alFinalDeHoy, DECIMALES)} créditos.</p>
+              {byEndOfToday > available && (
+                <p>Al final de hoy vas a poder retirar {formatCredits(byEndOfToday, DECIMALS)} créditos.</p>
               )}
-              <p>Terminan de habilitarse el {mostrarDia(termina)}.</p>
+              <p>Terminan de habilitarse el {formatDay(ends)}.</p>
             </>
           )}
         </div>
       )}
-      {listos.length > 0 && (
+      {ready.length > 0 && (
         <>
-          <button type="button" className={ESTILO_BOTON.secundario} disabled={cobro.ocupado || !!avance}
-            onClick={retirar}>
-            Retirar {mostrarCreditos(disponibles, DECIMALES)} créditos
+          <button type="button" className={BUTTON_STYLE.secondary} disabled={claim.busy || !!progress}
+            onClick={withdraw}>
+            Retirar {formatCredits(available, DECIMALS)} créditos
           </button>
-          {listos.length > 1 && (
+          {ready.length > 1 && (
             <p className="font-body-sm text-body-sm text-on-surface-variant">
-              Tu billetera te va a pedir {listos.length} firmas, una por cada aporte.
+              Tu billetera te va a pedir {ready.length} firmas, una por cada aporte.
             </p>
           )}
         </>
       )}
-      {BigInt(campana.saldo) > 0n && (
-        <Link href={`/canjear/${campana.id}`} className={ESTILO_BOTON.primario}>Canjear créditos</Link>
+      {BigInt(campaign.balance) > 0n && (
+        <Link href={`/canjear/${campaign.id}`} className={BUTTON_STYLE.primary}>Canjear créditos</Link>
       )}
-      {avance && <p role="status" className="font-body-sm text-body-sm text-primary">{avance}</p>}
-      <EstadoTransaccion aviso={cobro.aviso} hash={cobro.hash} />
+      {progress && <p role="status" className="font-body-sm text-body-sm text-primary">{progress}</p>}
+      <TransactionStatus notice={claim.notice} hash={claim.hash} />
     </section>
   );
 }
 
-export default function MisCreditos() {
-  const { estado } = useBilletera();
-  const { datos, error, cargando, actualizar } = useCampanasEnRed(undefined, true);
-  const tenencias = datos?.campanas.filter((campana) => campana.recibos.length > 0 || BigInt(campana.saldo) > 0n);
+export default function MyCredits() {
+  const { state } = useWallet();
+  const { data, error, loading, refresh } = useChainCampaigns(undefined, true);
+  const holdings = data?.campaigns.filter((campaign) => campaign.receipts.length > 0 || BigInt(campaign.balance) > 0n);
   return (
     <>
-      <Encabezado />
-      <Pagina ancho="ancha">
-        <h1 className={ESTILO_TITULO}>Mis créditos</h1>
-        {estado.paso === "conectada" ? (
+      <Header />
+      <Page width="wide">
+        <h1 className={TITLE_STYLE}>Mis créditos</h1>
+        {state.step === "connected" ? (
           <>
-            {cargando && <p role="status">Consultando tus créditos…</p>}
+            {loading && <p role="status">Consultando tus créditos…</p>}
             {error && <p role="alert">{error}</p>}
-            {tenencias?.length === 0 && <p>Todavía no tenés aportes ni créditos en esta red.</p>}
-            {!!tenencias?.length && (
-              <div className={ESTILO_GRILLA}>
-                {tenencias.map((campana) => <Tenencia key={campana.id} campana={campana} actualizar={actualizar} />)}
+            {holdings?.length === 0 && <p>Todavía no tenés aportes ni créditos en esta red.</p>}
+            {!!holdings?.length && (
+              <div className={GRID_STYLE}>
+                {holdings.map((campaign) => <Holding key={campaign.id} campaign={campaign} refresh={refresh} />)}
               </div>
             )}
-            <button type="button" className={`${ESTILO_BOTON.secundario} lg:self-start`} onClick={actualizar}>Actualizar créditos</button>
+            <button type="button" className={`${BUTTON_STYLE.secondary} lg:self-start`} onClick={refresh}>Actualizar créditos</button>
           </>
         ) : <p>Conectá tu billetera para ver tus aportes y créditos.</p>}
-      </Pagina>
+      </Page>
     </>
   );
 }

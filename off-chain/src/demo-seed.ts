@@ -12,7 +12,7 @@ export type SeedCampaign = {
   /** Names the published deployment file, and the campaign in the web URL. */
   id: string;
   /** What the web shows about the shop. Published as is, next to the deployment. */
-  presentacion: Record<string, unknown>;
+  presentation: Record<string, unknown>;
   terms: {
     targetAda: number;
     /** The most the campaign accepts, or null for no limit. */
@@ -83,7 +83,7 @@ export function parseSeed(raw: unknown, maxBonusBps: bigint): SeedCampaign[] {
     }
     if (seen.has(entry.id)) fail("id is repeated");
     seen.add(entry.id);
-    if (typeof entry.presentacion !== "object" || entry.presentacion === null) fail("presentacion is missing");
+    if (typeof entry.presentation !== "object" || entry.presentation === null) fail("presentation is missing");
     const terms = entry.terms ?? fail("terms are missing");
     const target = amount(terms.targetAda, "targetAda");
     const cap = terms.capAda === null ? null : amount(terms.capAda, "capAda");

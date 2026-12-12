@@ -35,5 +35,5 @@ devnet/logs/
 .DS_Store
 Thumbs.db
 
-# Contexto interno del equipo (no se pushea)
+# Internal team notes (not pushed)
 docs/

@@ -1,11 +1,11 @@
 import {
-  AdelantoError, catalogo, configuracionPublica, enviar, estadoTx, preparar, verCanje,
+  AdelantoError, catalog, prepare, publicNetwork, readRedemption, submit, txStatus,
 } from "@/lib/adelanto-server";
-import { llamadasAlIndexador, midiendo } from "@/lib/indexador";
+import { indexerCallCount, measuring } from "@/lib/indexer";
 
-function respuestaError(error: unknown) {
+function errorResponse(error: unknown) {
   if (error instanceof AdelantoError) return Response.json({ error: error.message }, { status: error.status });
-  console.error("Adelanto", error instanceof Error ? error.message : "Error desconocido");
+  console.error("Adelanto", error instanceof Error ? error.message : "Unknown error");
   return Response.json({
     error: "La red no pudo completar la operación. Revisá el estado de la campaña, el saldo y el colateral de tu billetera.",
   }, { status: 422 });
@@ -16,38 +16,38 @@ function respuestaError(error: unknown) {
  * count is of the whole process while the request ran, so it is the request's
  * own only when no other one overlaps it.
  */
-async function responder(pedido: string, resolver: () => unknown) {
-  const antes = llamadasAlIndexador();
+async function respond(request: string, resolve: () => unknown) {
+  const before = indexerCallCount();
   try {
-    return Response.json(await resolver());
+    return Response.json(await resolve());
   } catch (error) {
-    return respuestaError(error);
+    return errorResponse(error);
   } finally {
-    if (midiendo) {
-      const corto = pedido.replace(/[0-9a-z_]{50,}/g, (largo) => `${largo.slice(0, 12)}…`);
-      console.log(`api ${corto} → ${llamadasAlIndexador() - antes} llamadas al indexador`);
+    if (measuring) {
+      const short = request.replace(/[0-9a-z_]{50,}/g, (long) => `${long.slice(0, 12)}…`);
+      console.log(`api ${short} → ${indexerCallCount() - before} indexer calls`);
     }
   }
 }
 
 export async function GET(request: Request) {
   const params = new URL(request.url).searchParams;
-  return responder(`GET ?${params}`, () => {
-    if (params.has("config")) return configuracionPublica();
+  return respond(`GET ?${params}`, () => {
+    if (params.has("config")) return publicNetwork();
     const hash = params.get("tx");
-    if (hash) return estadoTx(hash);
+    if (hash) return txStatus(hash);
     const draft = params.get("draft");
-    if (draft) return verCanje(draft);
-    return catalogo(params.get("id"), params.get("address"));
+    if (draft) return readRedemption(draft);
+    return catalog(params.get("id"), params.get("address"));
   });
 }
 
 export async function POST(request: Request) {
-  return responder("POST", async () => {
+  return respond("POST", async () => {
     const raw = await request.text();
     if (raw.length > 40_000) throw new AdelantoError("La solicitud supera el tamaño permitido.", 413);
     const body = JSON.parse(raw);
     if (!body || typeof body !== "object" || Array.isArray(body)) throw new AdelantoError("Solicitud inválida.");
-    return body.draft === undefined ? preparar(body) : enviar(body);
+    return body.draft === undefined ? prepare(body) : submit(body);
   });
 }

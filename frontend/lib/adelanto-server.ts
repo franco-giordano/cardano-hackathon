@@ -15,10 +15,11 @@ import {
 } from "cardano-hackathon-off-chain/node";
 
 import type {
-  CampanaEnRed, EnvioAdelanto, FirmaAdelanto, Liberacion, OperacionAdelanto, ReciboEnRed, RedAdelanto,
+  AdelantoNetwork, AdelantoOperation, AdelantoSignRequest, AdelantoSubmission, ChainCampaign, ChainReceipt,
+  VestingSchedule,
 } from "./adelanto-live";
-import { buscarCampana, COMISION_BPS } from "./campanas";
-import { crearProveedor } from "./indexador";
+import { findCampaign, FEE_BPS } from "./campaigns";
+import { createCountingProvider } from "./indexer";
 
 const campaignId = /^[a-z0-9][a-z0-9-]{0,79}$/;
 const draftId = /^[0-9a-f-]{36}$/;
@@ -27,21 +28,21 @@ const txHash = /^[0-9a-f]{64}$/;
 const workspace = basename(process.cwd()) === "frontend" ? process.cwd() : resolve("frontend");
 const storage = resolve(workspace, ".adelanto");
 
-type Presentacion = Pick<CampanaEnRed, "comercio" | "barrio" | "proposito" | "foto" | "fotoAlt">;
-type Publicacion = { deployment: AdelantoDeployment; presentacion?: Presentacion };
+type Presentation = Pick<ChainCampaign, "shop" | "neighborhood" | "purpose" | "photo" | "photoAlt">;
+type Publication = { deployment: AdelantoDeployment; presentation?: Presentation };
 type Draft = {
   chain: string;
   id: string;
   expires: number;
   campaign: string;
-  operation: FirmaAdelanto["operacion"];
+  operation: AdelantoSignRequest["operation"];
   merchant: string;
   amount?: string;
   stage: "payer" | "merchant" | "submitted";
   tx: ReturnType<BuiltTx["toJSON"]>;
-  publication?: Publicacion;
+  publication?: Publication;
 };
-type Entrada = Record<string, unknown>;
+type RequestBody = Record<string, unknown>;
 
 export class AdelantoError extends Error {
   constructor(message: string, readonly status: number = 400) {
@@ -49,7 +50,7 @@ export class AdelantoError extends Error {
   }
 }
 
-function configurar() {
+function loadEnv() {
   const result = loadConnectionEnv([
     resolve(workspace, "../.env"), resolve(workspace, ".env.local"),
   ]);
@@ -57,23 +58,23 @@ function configurar() {
   return result.env;
 }
 
-function redPublica(env: CardanoConnectionEnv): RedAdelanto {
+function networkOf(env: CardanoConnectionEnv): AdelantoNetwork {
   const admin = env.provider.kind === "yaci" ? env.provider.adminUrl : undefined;
   const url = admin ? new URL(admin) : null;
-  const esLocal = url && ["localhost", "127.0.0.1", "[::1]"].includes(url.hostname);
+  const isLocal = url && ["localhost", "127.0.0.1", "[::1]"].includes(url.hostname);
   return {
-    nombre: env.provider.kind === "yaci" ? "Devnet local" : env.network,
+    name: env.provider.kind === "yaci" ? "Devnet local" : env.network,
     networkId: env.provider.kind === "yaci" ? 0 : env.networkId,
-    billeteraLocal: esLocal ? new URL("/wallet", url).href : null,
+    localWallet: isLocal ? new URL("/wallet", url).href : null,
   };
 }
 
-export function configuracionPublica(): RedAdelanto {
-  return redPublica(configurar());
+export function publicNetwork(): AdelantoNetwork {
+  return networkOf(loadEnv());
 }
 
 /** Where the campaigns published on the environment's network are recorded. */
-function carpetaDe(env: CardanoConnectionEnv) {
+function folderOf(env: CardanoConnectionEnv) {
   return resolve(storage, env.provider.kind === "yaci" ? "devnet" : env.network);
 }
 
@@ -84,24 +85,24 @@ function carpetaDe(env: CardanoConnectionEnv) {
  * so a provider that outlived the request would build on outputs another
  * request read.
  */
-async function conectar() {
-  const env = configurar();
-  const provider = crearProveedor(env.provider);
+async function connect() {
+  const env = loadEnv();
+  const provider = createCountingProvider(env.provider);
   const [network, now] = await Promise.all([resolveNetwork(env, provider), chainTime(provider)]);
   const builder = new TxBuilder({ network, provider });
   const chain = env.provider.kind === "yaci" ? `devnet-${builder.network.slotConfig.zeroTime}` : env.network;
-  return { provider, network, now, red: redPublica(env), builder, chain, folder: carpetaDe(env) };
+  return { provider, network, now, publicNetwork: networkOf(env), builder, chain, folder: folderOf(env) };
 }
 
-type Conexion = Awaited<ReturnType<typeof conectar>>;
-type Red = AdelantoConnection["network"];
+type Connection = Awaited<ReturnType<typeof connect>>;
+type Network = AdelantoConnection["network"];
 
 /*
  * What the screens read from the chain is kept in the server's memory with
  * Next's "use cache", so that visitors share one answer instead of each
  * asking the indexer, whose key is one for all of them. `revalidate` is how
  * many seconds an answer is served; a transaction sent from here drops the
- * answers of its campaign at once (see `invalidar`).
+ * answers of its campaign at once (see `invalidate`).
  *
  * `next dev` differs once an answer is past that time: it serves the old one
  * once more while it reads the next, where `next start` waits for the new one.
@@ -113,46 +114,46 @@ type Red = AdelantoConnection["network"];
  * id, finds its own provider and campaign, and what can fail with a message
  * for the visitor is checked before calling it.
  */
-const VIDA_DEL_RELOJ = { revalidate: 5, expire: 300 };
-const VIDA_DE_CAMPANA = { revalidate: 20, expire: 300 };
+const CLOCK_LIFE = { revalidate: 5, expire: 300 };
+const CAMPAIGN_LIFE = { revalidate: 20, expire: 300 };
 
-const etiqueta = (id: string) => `campana:${id}`;
+const tagOf = (id: string) => `campaign:${id}`;
 
 /**
  * Transactions this server submitted that are not in a block yet, with the
  * campaign each one changes. Only these can drop cached answers, so asking
  * for the state of a transaction is no way to empty the cache from outside.
  */
-const enviadas = new Map<string, string>();
+const submitted = new Map<string, string>();
 
 /** Makes the next read of a campaign ask the chain. */
-function invalidar(id: string) {
-  revalidateTag(etiqueta(id), { expire: 0 });
+function invalidate(id: string) {
+  revalidateTag(tagOf(id), { expire: 0 });
 }
 
-let lector: ChainProvider | undefined;
+let reader: ChainProvider | undefined;
 
 /** The one provider all the cached reads share. It never builds a transaction. */
-function proveedorDeLectura(env: CardanoConnectionEnv) {
-  return lector ??= crearProveedor(env.provider);
+function readProvider(env: CardanoConnectionEnv) {
+  return reader ??= createCountingProvider(env.provider);
 }
 
 /**
  * The network and the time of the chain. A local devnet's network is read
  * from the indexer, and it changes when the devnet starts over.
  */
-async function leerReloj(): Promise<{ network: Red; now: number }> {
+async function readClock(): Promise<{ network: Network; now: number }> {
   "use cache";
-  cacheLife(VIDA_DEL_RELOJ);
-  const env = configurar();
-  const provider = proveedorDeLectura(env);
+  cacheLife(CLOCK_LIFE);
+  const env = loadEnv();
+  const provider = readProvider(env);
   const [network, now] = await Promise.all([resolveNetwork(env, provider), chainTime(provider)]);
   return { network, now };
 }
 
-type Lectura = Awaited<ReturnType<typeof leerReloj>> & { red: RedAdelanto; folder: string };
+type Reading = Awaited<ReturnType<typeof readClock>> & { publicNetwork: AdelantoNetwork; folder: string };
 
-async function leerJson<T>(path: string): Promise<T | null> {
+async function readJson<T>(path: string): Promise<T | null> {
   try {
     return JSON.parse(await readFile(path, "utf-8")) as T;
   } catch (error) {
@@ -161,62 +162,62 @@ async function leerJson<T>(path: string): Promise<T | null> {
   }
 }
 
-async function publicarJson(path: string, data: unknown) {
+async function publishJson(path: string, data: unknown) {
   const temp = `${path}.${randomUUID()}.tmp`;
   await writeFile(temp, JSON.stringify(data), { flag: "wx", mode: 0o600 });
   await rename(temp, path);
 }
 
 /** What was recorded when a campaign was published: its deployment and how the web presents it. */
-async function leerRegistro(folder: string, id: string) {
+async function readRecord(folder: string, id: string) {
   if (!campaignId.test(id)) throw new AdelantoError("Campaña inválida.", 404);
-  const saved = await leerJson<Publicacion | AdelantoDeployment>(resolve(folder, `${id}.json`));
+  const saved = await readJson<Publication | AdelantoDeployment>(resolve(folder, `${id}.json`));
   if (!saved) return null;
   if (!hasBundledBlueprint()) throw new AdelantoError("Primero compilá los contratos de Adelanto.", 503);
-  const registro = "deployment" in saved ? saved : { deployment: saved };
+  const record = "deployment" in saved ? saved : { deployment: saved };
   return {
-    deployment: registro.deployment,
-    presentacion: registro.presentacion ?? buscarCampana(id) ?? {
-      comercio: id, barrio: "", proposito: "", foto: null, fotoAlt: "",
+    deployment: record.deployment,
+    presentation: record.presentation ?? findCampaign(id) ?? {
+      shop: id, neighborhood: "", purpose: "", photo: null, photoAlt: "",
     },
   };
 }
 
 /** A campaign to build a transaction with, on the connection of this request. */
-async function abrirCampana(conexion: Conexion, id: string) {
-  const registro = await leerRegistro(conexion.folder, id);
-  return registro && {
-    campaign: new AdelantoCampaign(conexion, registro.deployment), presentacion: registro.presentacion,
+async function openCampaign(connection: Connection, id: string) {
+  const record = await readRecord(connection.folder, id);
+  return record && {
+    campaign: new AdelantoCampaign(connection, record.deployment), presentation: record.presentation,
   };
 }
 
-const campanasDeLectura = new Map<string, AdelantoCampaign>();
+const readCampaigns = new Map<string, AdelantoCampaign>();
 
 /**
  * A campaign to read with, made once: its deployment never changes, and
  * making one applies the parameters of three scripts. A devnet that starts
  * over is another network, so its campaigns are made again.
  */
-async function campanaDeLectura(network: Red, id: string) {
-  const clave = `${typeof network === "string" ? network : network.slotConfig.zeroTime}/${id}`;
-  let campaign = campanasDeLectura.get(clave);
+async function campaignForReading(network: Network, id: string) {
+  const key = `${typeof network === "string" ? network : network.slotConfig.zeroTime}/${id}`;
+  let campaign = readCampaigns.get(key);
   if (!campaign) {
-    const env = configurar();
-    const registro = await leerRegistro(carpetaDe(env), id);
-    if (!registro) throw new Error(`The campaign ${id} has no deployment record`);
-    campaign = new AdelantoCampaign({ provider: proveedorDeLectura(env), network }, registro.deployment);
-    campanasDeLectura.set(clave, campaign);
+    const env = loadEnv();
+    const record = await readRecord(folderOf(env), id);
+    if (!record) throw new Error(`The campaign ${id} has no deployment record`);
+    campaign = new AdelantoCampaign({ provider: readProvider(env), network }, record.deployment);
+    readCampaigns.set(key, campaign);
   }
   return campaign;
 }
 
-function claveDeDireccion(direccion: string, red: RedAdelanto) {
-  const prefijo = red.networkId === 0 ? "addr_test1" : "addr1";
-  if (!direccion.startsWith(prefijo) || direccion.length > 120) {
-    throw new AdelantoError(`Usá una billetera de ${red.nombre}.`);
+function keyOfAddress(address: string, network: AdelantoNetwork) {
+  const prefix = network.networkId === 0 ? "addr_test1" : "addr1";
+  if (!address.startsWith(prefix) || address.length > 120) {
+    throw new AdelantoError(`Usá una billetera de ${network.name}.`);
   }
   try {
-    return paymentKey(direccion);
+    return paymentKey(address);
   } catch {
     throw new AdelantoError("La dirección de la billetera no es válida.");
   }
@@ -228,47 +229,47 @@ function claveDeDireccion(direccion: string, red: RedAdelanto) {
  * Settlement can only come at or after the deadline, so until it does the
  * schedule counts from the deadline and gives the earliest dates.
  */
-function liberacionDe(terms: CampaignTerms, liquidada: number | null): Liberacion {
-  const inicio = (liquidada ?? terms.deadline) + terms.vestingDelayMs;
-  return { inicio, fin: inicio + terms.vestingDurationMs };
+function vestingOf(terms: CampaignTerms, settledAt: number | null): VestingSchedule {
+  const start = (settledAt ?? terms.deadline) + terms.vestingDelayMs;
+  return { start, end: start + terms.vestingDurationMs };
 }
 
-/** The terms that vest the credits during `semanas` weeks, starting at the settlement. */
-function terminosDeLiberacion(semanas: number) {
-  return { vestingDurationMs: semanas * 7 * 86_400_000, vestingDelayMs: 0 };
+/** The terms that vest the credits during `weeks` weeks, starting at the settlement. */
+function vestingTerms(weeks: number) {
+  return { vestingDurationMs: weeks * 7 * 86_400_000, vestingDelayMs: 0 };
 }
 
 /** The receipts of an open campaign, of every buyer: each visitor is given their own out of one answer. */
-async function leerAportes(network: Red, id: string) {
+async function readContributions(network: Network, id: string) {
   "use cache";
-  cacheLife(VIDA_DE_CAMPANA);
-  cacheTag(etiqueta(id));
-  const receipts = await (await campanaDeLectura(network, id)).readReceipts();
+  cacheLife(CAMPAIGN_LIFE);
+  cacheTag(tagOf(id));
+  const receipts = await (await campaignForReading(network, id)).readReceipts();
   return receipts.map(({ datum, utxo }) => ({
-    ref: formatOutputRef(utxo.input), comprador: datum.buyer, principal: datum.principal,
+    ref: formatOutputRef(utxo.input), buyer: datum.buyer, principal: datum.principal,
   }));
 }
 
 /** The vesting outputs of a settled campaign, of every buyer. */
-async function leerVestings(network: Red, id: string) {
+async function readVestings(network: Network, id: string) {
   "use cache";
-  cacheLife(VIDA_DE_CAMPANA);
-  cacheTag(etiqueta(id));
+  cacheLife(CAMPAIGN_LIFE);
+  cacheTag(tagOf(id));
   // Only the outputs are kept. What each one lets claim depends on when it is
   // asked, so that is worked out on the way out and the time given here is unused.
-  const vestings = await (await campanaDeLectura(network, id)).readVestings(0);
+  const vestings = await (await campaignForReading(network, id)).readVestings(0);
   return vestings.map(({ datum, utxo, remaining }) => ({
-    ref: formatOutputRef(utxo.input), beneficiario: datum.beneficiary.hash, total: datum.vesting[0].total,
-    restante: remaining, inicio: datum.startTime, fin: datum.endTime,
+    ref: formatOutputRef(utxo.input), beneficiary: datum.beneficiary.hash, total: datum.vesting[0].total,
+    remaining, start: datum.startTime, end: datum.endTime,
   }));
 }
 
 /** The credits of a campaign an address holds, as a decimal string. */
-async function leerSaldo(network: Red, id: string, direccion: string) {
+async function readBalance(network: Network, id: string, address: string) {
   "use cache";
-  cacheLife(VIDA_DE_CAMPANA);
-  cacheTag(etiqueta(id));
-  return (await (await campanaDeLectura(network, id)).readCreditBalance(direccion)).toString();
+  cacheLife(CAMPAIGN_LIFE);
+  cacheTag(tagOf(id));
+  return (await (await campaignForReading(network, id)).readCreditBalance(address)).toString();
 }
 
 /**
@@ -277,30 +278,30 @@ async function leerSaldo(network: Red, id: string, direccion: string) {
  * output with all its credits, which the buyer claims as they vest. A
  * cancelled campaign refunded its receipts and has none.
  */
-async function leerRecibos(
-  { network, now }: Lectura, id: string, estado: CampanaEnRed["estado"], bonusBps: bigint, titular: string,
-): Promise<ReciboEnRed[]> {
-  const tasa = { num: BPS + bonusBps, den: BPS };
-  if (estado === "fundraising") {
-    const aportes = await leerAportes(network, id);
-    return aportes.filter(({ comprador }) => comprador === titular).map(({ ref, principal }) => {
-      const creditos = creditsFor(principal, tasa).toString();
-      return { ref, principal: principal.toString(), creditos, recibidos: "0", pendientes: creditos, disponibles: "0" };
+async function readReceipts(
+  { network, now }: Reading, id: string, status: ChainCampaign["status"], bonusBps: bigint, holder: string,
+): Promise<ChainReceipt[]> {
+  const rate = { num: BPS + bonusBps, den: BPS };
+  if (status === "fundraising") {
+    const contributions = await readContributions(network, id);
+    return contributions.filter(({ buyer }) => buyer === holder).map(({ ref, principal }) => {
+      const credits = creditsFor(principal, rate).toString();
+      return { ref, principal: principal.toString(), credits, claimed: "0", pending: credits, available: "0" };
     });
   }
-  if (estado !== "settled") return [];
-  const vestings = await leerVestings(network, id);
-  return vestings.filter(({ beneficiario }) => beneficiario === titular).map(({ ref, total, restante, inicio, fin }) => {
+  if (status !== "settled") return [];
+  const vestings = await readVestings(network, id);
+  return vestings.filter(({ beneficiary }) => beneficiary === holder).map(({ ref, total, remaining, start, end }) => {
     // As the vesting validator counts it: what is left, less what has not vested yet.
-    const sinHabilitar = total - linearVested(total, inicio, fin, now);
+    const unvested = total - linearVested(total, start, end, now);
     return {
       ref,
       // The vesting output keeps the credits, not what was paid for them.
-      principal: paymentFor(total, tasa).toString(),
-      creditos: total.toString(),
-      recibidos: (total - restante).toString(),
-      pendientes: restante.toString(),
-      disponibles: (restante > sinHabilitar ? restante - sinHabilitar : 0n).toString(),
+      principal: paymentFor(total, rate).toString(),
+      credits: total.toString(),
+      claimed: (total - remaining).toString(),
+      pending: remaining.toString(),
+      available: (remaining > unvested ? remaining - unvested : 0n).toString(),
     };
   });
 }
@@ -311,11 +312,11 @@ async function leerRecibos(
  * before the terms changed is still there with a datum of another shape. It
  * is left out instead of failing the whole catalogue.
  */
-async function leerEstado(network: Red, id: string): Promise<CampaignState | null> {
+async function readState(network: Network, id: string): Promise<CampaignState | null> {
   "use cache";
-  cacheLife(VIDA_DE_CAMPANA);
-  cacheTag(etiqueta(id));
-  const campaign = await campanaDeLectura(network, id);
+  cacheLife(CAMPAIGN_LIFE);
+  cacheTag(tagOf(id));
+  const campaign = await campaignForReading(network, id);
   try {
     return (await campaign.readState())?.datum ?? null;
   } catch (error) {
@@ -324,64 +325,64 @@ async function leerEstado(network: Red, id: string): Promise<CampaignState | nul
   }
 }
 
-async function leerCampana(lectura: Lectura, id: string, direccion: string | null): Promise<CampanaEnRed | null> {
-  const registro = await leerRegistro(lectura.folder, id);
-  if (!registro) return null;
-  const { presentacion } = registro;
-  const state = await leerEstado(lectura.network, id);
+async function readCampaign(reading: Reading, id: string, address: string | null): Promise<ChainCampaign | null> {
+  const record = await readRecord(reading.folder, id);
+  if (!record) return null;
+  const { presentation } = record;
+  const state = await readState(reading.network, id);
   if (!state) return null;
   const { terms } = state;
-  const titular = direccion ? claveDeDireccion(direccion, lectura.red) : null;
-  const [recibos, saldo] = await Promise.all([
-    titular ? leerRecibos(lectura, id, state.status.kind, terms.bonusBps, titular) : [],
-    direccion ? leerSaldo(lectura.network, id, direccion) : "0",
+  const holder = address ? keyOfAddress(address, reading.publicNetwork) : null;
+  const [receipts, balance] = await Promise.all([
+    holder ? readReceipts(reading, id, state.status.kind, terms.bonusBps, holder) : [],
+    address ? readBalance(reading.network, id, address) : "0",
   ]);
-  const liquidada = state.status.kind === "settled" ? state.status.at : null;
+  const settledAt = state.status.kind === "settled" ? state.status.at : null;
   return {
     id,
-    comercio: presentacion.comercio,
-    barrio: presentacion.barrio,
-    proposito: presentacion.proposito,
-    foto: presentacion.foto,
-    fotoAlt: presentacion.fotoAlt,
-    estado: state.status.kind,
-    meta: terms.target.toString(),
-    recaudado: state.raised.toString(),
-    tasaBps: terms.bonusBps.toString(),
-    comisionBps: terms.feeBps.toString(),
-    cierre: terms.deadline,
-    liquidada,
-    ahora: lectura.now,
-    liberacion: liberacionDe(terms, liquidada),
-    depositoRecibo: terms.reserve.toString(),
-    aporteDisponible: state.status.kind === "fundraising" && lectura.now < terms.deadline &&
+    shop: presentation.shop,
+    neighborhood: presentation.neighborhood,
+    purpose: presentation.purpose,
+    photo: presentation.photo,
+    photoAlt: presentation.photoAlt,
+    status: state.status.kind,
+    target: terms.target.toString(),
+    raised: state.raised.toString(),
+    bonusBps: terms.bonusBps.toString(),
+    feeBps: terms.feeBps.toString(),
+    deadline: terms.deadline,
+    settledAt,
+    now: reading.now,
+    vesting: vestingOf(terms, settledAt),
+    receiptDeposit: terms.reserve.toString(),
+    canContribute: state.status.kind === "fundraising" && reading.now < terms.deadline &&
       state.receipts < maxCampaignReceipts && (terms.cap === null || state.raised < terms.cap),
-    recibos,
-    saldo,
-    esComercio: titular === terms.merchant,
+    receipts,
+    balance,
+    isMerchant: holder === terms.merchant,
   };
 }
 
-export async function catalogo(id: string | null, address: string | null) {
-  const env = configurar();
-  const lectura: Lectura = { ...await leerReloj(), red: redPublica(env), folder: carpetaDe(env) };
+export async function catalog(id: string | null, address: string | null) {
+  const env = loadEnv();
+  const reading: Reading = { ...await readClock(), publicNetwork: networkOf(env), folder: folderOf(env) };
   if (id) {
-    const campana = await leerCampana(lectura, id, address);
-    if (!campana) throw new AdelantoError("Esta campaña todavía no está abierta en esta red.", 404);
-    return { red: lectura.red, campanas: [campana] };
+    const campaign = await readCampaign(reading, id, address);
+    if (!campaign) throw new AdelantoError("Esta campaña todavía no está abierta en esta red.", 404);
+    return { network: reading.publicNetwork, campaigns: [campaign] };
   }
-  const archivos = await readdir(lectura.folder).catch((error: NodeJS.ErrnoException) => {
+  const files = await readdir(reading.folder).catch((error: NodeJS.ErrnoException) => {
     if (error.code === "ENOENT") return [];
     throw error;
   });
-  const ids = archivos.filter((file) => file.endsWith(".json")).map((file) => file.slice(0, -5));
-  const campanas = (await Promise.all(ids.map((key) => leerCampana(lectura, key, address)))).filter(
-    (campana) => campana !== null,
+  const ids = files.filter((file) => file.endsWith(".json")).map((file) => file.slice(0, -5));
+  const campaigns = (await Promise.all(ids.map((key) => readCampaign(reading, key, address)))).filter(
+    (campaign) => campaign !== null,
   );
-  return { red: lectura.red, campanas };
+  return { network: reading.publicNetwork, campaigns };
 }
 
-function campo(body: Entrada, key: string, pattern?: RegExp) {
+function field(body: RequestBody, key: string, pattern?: RegExp) {
   const value = body[key];
   if (typeof value !== "string" || !value || (pattern && !pattern.test(value))) {
     throw new AdelantoError("Faltan datos válidos para la operación.");
@@ -389,111 +390,111 @@ function campo(body: Entrada, key: string, pattern?: RegExp) {
   return value;
 }
 
-function vistaFirma(conexion: Conexion, draft: Draft, built: BuiltTx): FirmaAdelanto {
+function signRequest(connection: Connection, draft: Draft, built: BuiltTx): AdelantoSignRequest {
   return {
-    id: draft.id, cbor: built.partialTx, red: conexion.red, operacion: draft.operation,
-    comercio: draft.merchant, monto: draft.amount,
+    id: draft.id, cbor: built.partialTx, network: connection.publicNetwork, operation: draft.operation,
+    shop: draft.merchant, amount: draft.amount,
   };
 }
 
-const draftFolder = resolve(storage, "firmas");
-const rutaFirma = (id: string) => resolve(draftFolder, `${id}.json`);
+const draftFolder = resolve(storage, "drafts");
+const draftPath = (id: string) => resolve(draftFolder, `${id}.json`);
 
-async function guardarFirma(conexion: Conexion, draft: Draft, built: BuiltTx) {
+async function saveDraft(connection: Connection, draft: Draft, built: BuiltTx) {
   await mkdir(draftFolder, { recursive: true });
-  await publicarJson(rutaFirma(draft.id), draft);
-  return vistaFirma(conexion, draft, built);
+  await publishJson(draftPath(draft.id), draft);
+  return signRequest(connection, draft, built);
 }
 
-async function leerFirma(conexion: Conexion, id: string) {
+async function readDraft(connection: Connection, id: string) {
   if (!draftId.test(id)) throw new AdelantoError("Firma inválida.", 404);
-  const draft = await leerJson<Draft>(rutaFirma(id));
-  if (!draft || draft.chain !== conexion.chain) throw new AdelantoError("No se encontró la firma en esta red.", 404);
-  if (draft.stage !== "submitted" && conexion.now >= draft.expires) {
+  const draft = await readJson<Draft>(draftPath(id));
+  if (!draft || draft.chain !== connection.chain) throw new AdelantoError("No se encontró la firma en esta red.", 404);
+  if (draft.stage !== "submitted" && connection.now >= draft.expires) {
     throw new AdelantoError("La transacción venció. Preparala de nuevo.", 409);
   }
   return draft;
 }
 
-export async function verCanje(id: string) {
-  const conexion = await conectar();
-  const draft = await leerFirma(conexion, id);
+export async function readRedemption(id: string) {
+  const connection = await connect();
+  const draft = await readDraft(connection, id);
   if (draft.operation !== "redeem" || draft.stage !== "merchant") {
     throw new AdelantoError("El canje no está pendiente de la firma del comercio.", 409);
   }
-  return vistaFirma(conexion, draft, await conexion.builder.restore(draft.tx));
+  return signRequest(connection, draft, await connection.builder.restore(draft.tx));
 }
 
-async function prepararApertura(
-  conexion: Conexion, body: Entrada, address: string, payer: Parameters<AdelantoCampaign["open"]>[0],
+async function prepareOpening(
+  connection: Connection, body: RequestBody, address: string, payer: Parameters<AdelantoCampaign["open"]>[0],
 ) {
-  if (!conexion.red.billeteraLocal) {
+  if (!connection.publicNetwork.localWallet) {
     throw new AdelantoError("En esta red la plataforma debe aprobar y publicar la campaña antes de que aparezca en la web.");
   }
-  const comercio = campo(body, "comercio").trim();
-  const barrio = campo(body, "barrio").trim();
-  const proposito = campo(body, "proposito").trim();
-  if (![comercio, barrio, proposito].every(Boolean) || comercio.length > 80 || barrio.length > 80 || proposito.length > 300) {
+  const shop = field(body, "shop").trim();
+  const neighborhood = field(body, "neighborhood").trim();
+  const purpose = field(body, "purpose").trim();
+  if (![shop, neighborhood, purpose].every(Boolean) || shop.length > 80 || neighborhood.length > 80 || purpose.length > 300) {
     throw new AdelantoError("Revisá el nombre, el barrio y la descripción.");
   }
-  const target = BigInt(campo(body, "amount", /^[1-9]\d{0,14}$/));
-  const bonusBps = BigInt(campo(body, "bonus", /^(?:0|[1-9]\d{0,3})$/));
-  const dias = Number(campo(body, "days", /^(?:[1-9]|[1-8]\d|90)$/));
-  const semanas = Number(campo(body, "weeks", /^(?:[1-9]|[1-4]\d|5[0-2])$/));
+  const target = BigInt(field(body, "amount", /^[1-9]\d{0,14}$/));
+  const bonusBps = BigInt(field(body, "bonus", /^(?:0|[1-9]\d{0,3})$/));
+  const days = Number(field(body, "days", /^(?:[1-9]|[1-8]\d|90)$/));
+  const weeks = Number(field(body, "weeks", /^(?:[1-9]|[1-4]\d|5[0-2])$/));
   if (bonusBps > 5000n) throw new AdelantoError("El extra máximo del devnet es 50 %.");
   if (!hasBundledBlueprint()) throw new AdelantoError("Primero compilá los contratos de Adelanto.", 503);
 
-  const platform = await walletFromMnemonic(conexion.provider, 0, MeshWallet.brew() as string[]);
+  const platform = await walletFromMnemonic(connection.provider, 0, MeshWallet.brew() as string[]);
   const treasury = await platform.getChangeAddress();
-  await topupOnDevnet(conexion.provider, treasury, "10");
-  await topupOnDevnet(conexion.provider, treasury, "50");
-  const settings = await launchAdelantoSettings(conexion, platform, {
-    treasury, feeBps: COMISION_BPS, maxBonusBps: 5000n, paused: false,
+  await topupOnDevnet(connection.provider, treasury, "10");
+  await topupOnDevnet(connection.provider, treasury, "50");
+  const settings = await launchAdelantoSettings(connection, platform, {
+    treasury, feeBps: FEE_BPS, maxBonusBps: 5000n, paused: false,
   }, 60_000);
   await settings.built.sign();
   await settings.built.submit();
-  await waitForTx(conexion.provider, settings.built.txHash, undefined, 45_000);
-  const { built: registro, campaign } = await prepareAdelantoCampaign(conexion, settings.deployment, platform, payer, 60_000);
-  await registro.sign();
-  await registro.submit();
-  await waitForTx(conexion.provider, registro.txHash, undefined, 45_000);
+  await waitForTx(connection.provider, settings.built.txHash, undefined, 45_000);
+  const { built: registration, campaign } = await prepareAdelantoCampaign(connection, settings.deployment, platform, payer, 60_000);
+  await registration.sign();
+  await registration.submit();
+  await waitForTx(connection.provider, registration.txHash, undefined, 45_000);
   const opening = await campaign.open(payer, {
     payout: address,
-    target, bonusBps, cap: null, deadline: await chainTime(conexion.provider) + dias * 86_400_000,
-    ...terminosDeLiberacion(semanas), reserve: 3_000_000n,
+    target, bonusBps, cap: null, deadline: await chainTime(connection.provider) + days * 86_400_000,
+    ...vestingTerms(weeks), reserve: 3_000_000n,
   });
   await opening.sign({ signers: platform });
-  return { opening, publication: { deployment: campaign.deployment, presentacion: {
-    comercio, barrio, proposito, foto: null, fotoAlt: "",
+  return { opening, publication: { deployment: campaign.deployment, presentation: {
+    shop, neighborhood, purpose, photo: null, photoAlt: "",
   } } };
 }
 
-export async function preparar(body: Entrada): Promise<FirmaAdelanto> {
-  const conexion = await conectar();
-  const address = campo(body, "address");
-  const key = claveDeDireccion(address, conexion.red);
-  const op = campo(body, "operation", /^(open|contribute|settle|claim|redeem)$/) as OperacionAdelanto | "open";
-  const utxos = await conexion.provider.fetchAddressUTxOs(address);
-  if (!utxos.length) throw new AdelantoError(`Tu billetera no tiene fondos en ${conexion.red.nombre}.`);
+export async function prepare(body: RequestBody): Promise<AdelantoSignRequest> {
+  const connection = await connect();
+  const address = field(body, "address");
+  const key = keyOfAddress(address, connection.publicNetwork);
+  const op = field(body, "operation", /^(open|contribute|settle|claim|redeem)$/) as AdelantoOperation | "open";
+  const utxos = await connection.provider.fetchAddressUTxOs(address);
+  if (!utxos.length) throw new AdelantoError(`Tu billetera no tiene fondos en ${connection.publicNetwork.name}.`);
   const payer = { getChangeAddress: async () => address, getUtxos: async () => utxos };
   if (op === "open") {
-    const { opening, publication } = await prepararApertura(conexion, body, address, payer);
-    return guardarFirma(conexion, {
-      id: randomUUID(), chain: conexion.chain, expires: opening.validity?.until ?? conexion.now + 180_000,
-      campaign: campaignSlug(publication.presentacion.comercio), operation: op, merchant: publication.presentacion.comercio,
+    const { opening, publication } = await prepareOpening(connection, body, address, payer);
+    return saveDraft(connection, {
+      id: randomUUID(), chain: connection.chain, expires: opening.validity?.until ?? connection.now + 180_000,
+      campaign: campaignSlug(publication.presentation.shop), operation: op, merchant: publication.presentation.shop,
       stage: "payer", tx: opening.toJSON(), publication,
     }, opening);
   }
-  const id = campo(body, "id", campaignId);
-  const registro = await abrirCampana(conexion, id);
-  if (!registro) throw new AdelantoError("No se encontró la campaña.", 404);
-  const { campaign, presentacion } = registro;
+  const id = field(body, "id", campaignId);
+  const record = await openCampaign(connection, id);
+  if (!record) throw new AdelantoError("No se encontró la campaña.", 404);
+  const { campaign, presentation } = record;
   let built: BuiltTx;
   let amount: string | undefined;
   switch (op) {
     case "contribute":
     case "redeem":
-      amount = campo(body, "amount", /^[1-9]\d{0,15}$/);
+      amount = field(body, "amount", /^[1-9]\d{0,15}$/);
       built = op === "contribute"
         ? await campaign.contribute(payer, BigInt(amount))
         : await campaign.redeem(payer, BigInt(amount));
@@ -502,7 +503,7 @@ export async function preparar(body: Entrada): Promise<FirmaAdelanto> {
       built = await campaign.settle(payer);
       break;
     case "claim": {
-      const ref = outputRef.exec(campo(body, "vesting", outputRef))!;
+      const ref = outputRef.exec(field(body, "vesting", outputRef))!;
       built = await campaign.claim(payer, { txHash: ref[1], outputIndex: Number(ref[2]) });
       break;
     }
@@ -510,26 +511,27 @@ export async function preparar(body: Entrada): Promise<FirmaAdelanto> {
   if (!built.signers.keyHashes.includes(key)) {
     throw new AdelantoError("La billetera conectada no puede firmar la operación.");
   }
-  return guardarFirma(conexion, {
-    chain: conexion.chain, id: randomUUID(), expires: built.validity?.until ?? conexion.now + 180_000,
-    campaign: id, operation: op, merchant: presentacion.comercio, amount, stage: "payer", tx: built.toJSON(),
+  return saveDraft(connection, {
+    chain: connection.chain, id: randomUUID(), expires: built.validity?.until ?? connection.now + 180_000,
+    campaign: id, operation: op, merchant: presentation.shop, amount, stage: "payer", tx: built.toJSON(),
   }, built);
 }
 
-function campaignSlug(comercio: string) {
-  const name = comercio.normalize("NFD").toLowerCase().replace(/[\u0300-\u036f]/g, "")
+function campaignSlug(shop: string) {
+  const name = shop.normalize("NFD").toLowerCase().replace(/[̀-ͯ]/g, "")
     .replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "").slice(0, 55);
+  // The fallback is part of the campaign's URL, which the web keeps in Spanish.
   return `${name || "campana"}-${randomUUID().slice(0, 8)}`;
 }
 
-export async function enviar(body: Entrada): Promise<EnvioAdelanto> {
-  const conexion = await conectar();
-  const draft = await leerFirma(conexion, campo(body, "draft", draftId));
+export async function submit(body: RequestBody): Promise<AdelantoSubmission> {
+  const connection = await connect();
+  const draft = await readDraft(connection, field(body, "draft", draftId));
   if (draft.stage === "submitted") {
-    return { hash: draft.tx.txHash, estado: "submitted", campana: draft.publication ? draft.campaign : undefined };
+    return { hash: draft.tx.txHash, status: "submitted", campaign: draft.publication ? draft.campaign : undefined };
   }
-  const witness = campo(body, "witness", /^(?:[0-9a-f]{2}){1,16384}$/i);
-  const built = await conexion.builder.restore(draft.tx);
+  const witness = field(body, "witness", /^(?:[0-9a-f]{2}){1,16384}$/i);
+  const built = await connection.builder.restore(draft.tx);
   const pending = built.missing.length;
   await built.addWitnesses(witness);
   if (built.missing.length >= pending) throw new AdelantoError("La billetera no firmó con la clave requerida.");
@@ -537,28 +539,28 @@ export async function enviar(body: Entrada): Promise<EnvioAdelanto> {
     if (draft.operation !== "redeem" || draft.stage !== "payer") {
       throw new AdelantoError("Faltan firmas para enviar la transacción.");
     }
-    const registro = await abrirCampana(conexion, draft.campaign);
-    const current = await registro?.campaign.readState();
+    const record = await openCampaign(connection, draft.campaign);
+    const current = await record?.campaign.readState();
     if (built.missing.length !== 1 || built.missing[0].keyHash !== current?.datum.terms.merchant) {
       throw new AdelantoError("El comprador debe firmar antes que el comercio.");
     }
-    await publicarJson(rutaFirma(draft.id), { ...draft, stage: "merchant", tx: built.toJSON() });
-    return { hash: built.txHash, estado: "awaiting-merchant" };
+    await publishJson(draftPath(draft.id), { ...draft, stage: "merchant", tx: built.toJSON() });
+    return { hash: built.txHash, status: "awaiting-merchant" };
   }
   if (draft.publication) {
-    await mkdir(conexion.folder, { recursive: true });
-    await publicarJson(resolve(conexion.folder, `${draft.campaign}.json`), draft.publication);
+    await mkdir(connection.folder, { recursive: true });
+    await publishJson(resolve(connection.folder, `${draft.campaign}.json`), draft.publication);
   }
   await built.submit();
-  await publicarJson(rutaFirma(draft.id), { ...draft, stage: "submitted", tx: built.toJSON() });
+  await publishJson(draftPath(draft.id), { ...draft, stage: "submitted", tx: built.toJSON() });
   // The campaign is dropped now and again once the transaction is in a block
-  // (see `estadoTx`): a read in between fills the cache with the state from
+  // (see `txStatus`): a read in between fills the cache with the state from
   // before the transaction.
-  invalidar(draft.campaign);
-  enviadas.set(built.txHash, draft.campaign);
+  invalidate(draft.campaign);
+  submitted.set(built.txHash, draft.campaign);
   // Whoever submits and never asks for the state leaves the entry behind.
-  if (enviadas.size > 500) enviadas.delete(enviadas.keys().next().value!);
-  return { hash: built.txHash, estado: "submitted", campana: draft.publication ? draft.campaign : undefined };
+  if (submitted.size > 500) submitted.delete(submitted.keys().next().value!);
+  return { hash: built.txHash, status: "submitted", campaign: draft.publication ? draft.campaign : undefined };
 }
 
 /**
@@ -566,22 +568,22 @@ export async function enviar(body: Entrada): Promise<EnvioAdelanto> {
  * submitted is, its campaign is dropped from the cache, so whoever sent it
  * reads its effect at once instead of when the cached answer runs out.
  */
-export async function estadoTx(hash: string) {
+export async function txStatus(hash: string) {
   if (!txHash.test(hash)) throw new AdelantoError("Identificador de transacción inválido.");
   // The transaction is asked for and nothing else: the time of the chain is not needed.
-  const provider = proveedorDeLectura(configurar());
+  const provider = readProvider(loadEnv());
   try {
     const tx = await provider.fetchTxInfo(hash);
     if (tx.hash === hash) {
-      const campana = enviadas.get(hash);
-      if (campana !== undefined) {
-        enviadas.delete(hash);
-        invalidar(campana);
+      const campaign = submitted.get(hash);
+      if (campaign !== undefined) {
+        submitted.delete(hash);
+        invalidate(campaign);
       }
-      return { estado: tx.validContract === false ? "failed" : "included" };
+      return { status: tx.validContract === false ? "failed" : "included" };
     }
   } catch {
     // The indexer may not know the transaction until it reaches a block.
   }
-  return { estado: "pending" };
+  return { status: "pending" };
 }
