@@ -2,7 +2,7 @@ import { randomUUID } from "node:crypto";
 import { mkdir, readFile, readdir, rename, unlink, writeFile } from "node:fs/promises";
 import { dirname, join } from "node:path";
 import { lock } from "proper-lockfile";
-import { change, normalize, StorageConflict, type AdelantoStorage, type Draft, type Submission } from "./types";
+import { change, normalize, StorageConflict, type AdelantoStorage, type Draft, type Publication, type Submission } from "./types";
 
 async function read<T>(path: string): Promise<T | null> {
   try {
@@ -33,7 +33,11 @@ async function write(path: string, value: unknown) {
   await rename(temp, path);
 }
 
-export function filesystem(root: string, chain: string): AdelantoStorage {
+export function filesystem(
+  root: string,
+  chain: string,
+  validateLegacy?: (id: string, record: Publication) => Promise<boolean>,
+): AdelantoStorage {
   const campaigns = join(root, chain);
   const drafts = join(root, "drafts");
   const submissions = join(root, "submissions", chain);
@@ -41,6 +45,7 @@ export function filesystem(root: string, chain: string): AdelantoStorage {
     if (!/^[a-z0-9-]+$/.test(id)) throw new StorageConflict();
     return join(folder, id + ".json");
   };
+  const legacy = chain.startsWith("devnet-") && validateLegacy ? join(root, "devnet") : null;
   const getCampaign = async (id: string) => {
     const value = await read<Parameters<typeof normalize>[1]>(file(campaigns, id));
     return value && normalize(id, value);
@@ -50,10 +55,25 @@ export function filesystem(root: string, chain: string): AdelantoStorage {
     return value?.chain === chain ? { ...value, version: value.version ?? 0, updated: value.updated ?? 0 } : null;
   };
   const getSubmission = (hash: string) => read<Submission>(file(submissions, hash));
-  return {
+  const storage: AdelantoStorage = {
     campaigns: {
-      list: () => list(campaigns),
-      get: getCampaign,
+      async list() {
+        const current = await list(campaigns);
+        if (!legacy) return current;
+        const ids = (await list(legacy)).filter(id => !current.includes(id));
+        const adopted = await Promise.all(ids.map(async id => await storage.campaigns.get(id) ? id : null));
+        return current.concat(adopted.filter(id => id !== null)).sort();
+      },
+      async get(id) {
+        const saved = await getCampaign(id);
+        if (saved || !legacy || !validateLegacy) return saved;
+        const candidate = await read<Parameters<typeof normalize>[1]>(file(legacy, id));
+        if (!candidate) return null;
+        const record = normalize(id, candidate);
+        if (!await validateLegacy(id, record)) return null;
+        await storage.campaigns.register(id, record);
+        return record;
+      },
       register(id, value) {
         const path = file(campaigns, id);
         return locked(path, async () => {
@@ -127,4 +147,5 @@ export function filesystem(root: string, chain: string): AdelantoStorage {
       },
     },
   };
+  return storage;
 }

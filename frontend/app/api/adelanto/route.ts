@@ -1,11 +1,18 @@
 import {
   AdelantoError, catalog, prepare, publicNetwork, readRedemption, submit, txStatus,
 } from "@/lib/adelanto-server";
+import { StorageConflict, StorageUnavailable } from "@/lib/storage/types";
 import { indexerCallCount, measuring } from "@/lib/indexer";
 
 function errorResponse(error: unknown) {
   if (error instanceof AdelantoError) return Response.json({ error: error.message }, { status: error.status });
-  console.error("Adelanto", error instanceof Error ? error.message : "Unknown error");
+  if (error instanceof StorageUnavailable) {
+    return Response.json({ error: "El almacenamiento no está disponible. Volvé a intentar." }, { status: 503 });
+  }
+  if (error instanceof StorageConflict) {
+    return Response.json({ error: "La operación cambió. Volvé a intentar." }, { status: 409 });
+  }
+  console.error("Adelanto request failed");
   return Response.json({
     error: "La red no pudo completar la operación. Revisá el estado de la campaña, el saldo y el colateral de tu billetera.",
   }, { status: 422 });
