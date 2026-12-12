@@ -53,7 +53,7 @@ Los créditos se habilitan de a poco. Al crear una campaña, el comercio elige
 durante cuántas semanas; la web la abre con una parte por día, hasta que el
 contrato tenga vesting lineal. Cuatro campañas del seed duran 8 o 24 semanas.
 **Café Lo de Marta** y **Heladería Don Tito** habilitan todo en segundos,
-para probar el cobro sin esperar: en ellas el gráfico tiene un solo escalón.
+para probar el cobro sin esperar: en ellas el gráfico sube en un solo día.
 Las campañas que ya estaban abiertas en tu devnet conservan sus términos
 anteriores.
 
