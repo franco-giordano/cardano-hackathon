@@ -102,15 +102,3 @@ export const MI_COMERCIO = "libreria-el-gato-negro";
 export function buscarCampana(id: string): Campana | undefined {
   return CAMPANAS.find((c) => c.id === id);
 }
-
-/** "8 entregas, una por semana" */
-export function describirEntregas({
-  cantidad,
-  cadaSemanas,
-}: {
-  cantidad: number;
-  cadaSemanas: number;
-}): string {
-  const ritmo = cadaSemanas === 1 ? "una por semana" : `una cada ${cadaSemanas} semanas`;
-  return `${cantidad} entregas, ${ritmo}`;
-}

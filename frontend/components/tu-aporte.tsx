@@ -3,12 +3,11 @@
 import Link from "next/link";
 
 import {
-  creditosPorDia, entregasPorDia, mostrarAda, mostrarCreditos, mostrarDia, mostrarHora, sumarRecibos,
+  creditosPorDia, describirRitmo, FECHAS_ESTIMADAS, mostrarAda, mostrarCreditos, sumarRecibos,
   type CampanaEnRed,
 } from "@/lib/adelanto-live";
 import { ESTILO_BOTON } from "@/lib/estilos";
 import { useBilletera } from "./billetera-contexto";
-import { Cronograma, FECHAS_ESTIMADAS } from "./cronograma";
 import { GraficoCreditos } from "./grafico-creditos";
 
 // The amounts here are a summary: two places, cut and never rounded up, so
@@ -42,31 +41,22 @@ function Aportes({ campana }: { campana: CampanaEnRed }) {
     );
   }
   const disponibles = sumarRecibos(recibos, "disponibles");
-  // The wallet sees one schedule, by day: what each day brings, whichever
-  // receipt it comes from and however many deliveries make it up.
-  const entregas = entregasPorDia(recibos);
-  const dias = creditosPorDia(entregas);
+  // The wallet sees one schedule, by day, whichever receipt the credits come
+  // from: every receipt of a campaign unlocks at the same pace.
+  const total = sumarRecibos(recibos, "creditos");
+  const dias = creditosPorDia(recibos.map((recibo) => recibo.creditos), campana.liberacion);
   return (
     <>
       <dl className="grid grid-cols-3 gap-space-sm">
         <Dato nombre="Aportaste">{mostrarAda(sumarRecibos(recibos, "principal"), DECIMALES)}</Dato>
-        <Dato nombre="Créditos totales">{mostrarCreditos(sumarRecibos(recibos, "creditos"), DECIMALES)}</Dato>
+        <Dato nombre="Créditos totales">{mostrarCreditos(total, DECIMALES)}</Dato>
         <Dato nombre="Ya recibiste">{mostrarCreditos(sumarRecibos(recibos, "recibidos"), DECIMALES)}</Dato>
       </dl>
       {/* Missing only for a receipt worth nothing, or a schedule of years. */}
-      {dias.length > 0 && dias.at(-1)!.creditos > 0n && <GraficoCreditos dias={dias} ahora={campana.ahora} />}
-      <div className="flex flex-col gap-space-xs">
-        <h3 className="font-label-md text-label-md text-primary-container">Lo que recibís cada día</h3>
-        {/* Where the sheet is wide, the list runs down two columns. The time
-            is there when the whole day's credits unlock at one moment. */}
-        <Cronograma decimales={DECIMALES} className="@md:columns-2 @md:gap-x-space-xl"
-          entregas={entregas.map(({ dia, momento, creditos, estado }) => ({
-            clave: dia,
-            cuando: mostrarDia(dia) + (momento === null ? "" : `, ${mostrarHora(momento)}`),
-            creditos,
-            estado,
-          }))} />
-      </div>
+      {dias.length > 0 && total > 0n && <GraficoCreditos dias={dias} ahora={campana.ahora} />}
+      {/* The chart has every day. In words, only the pace: a row per day
+          would be as long as the schedule. */}
+      <p className="tabular-nums">{describirRitmo(total, campana.liberacion, DECIMALES)}</p>
       {campana.liquidada === null && <p className="font-body-sm text-body-sm">{FECHAS_ESTIMADAS}</p>}
       {disponibles > 0n && (
         <Link href="/mis-creditos" className={`${ESTILO_BOTON.secundario} text-center @md:self-start`}>
@@ -95,7 +85,7 @@ export function TuAporte({ campana, error, className = "" }: {
       {estado.paso !== "conectada" ? (
         reconectando
           ? <p role="status">Buscando tu billetera…</p>
-          : <p>Conectá tu billetera para ver cuánto aportaste y cuándo recibís cada entrega.</p>
+          : <p>Conectá tu billetera para ver cuánto aportaste y cuántos créditos vas a tener cada día.</p>
       ) : error ? <p role="alert">{error}</p>
         : campana ? <Aportes campana={campana} />
         : <p role="status">Buscando tus aportes…</p>}

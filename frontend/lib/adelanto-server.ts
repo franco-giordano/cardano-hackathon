@@ -4,8 +4,8 @@ import { basename, resolve } from "node:path";
 
 import {
   AdelantoCampaign, type AdelantoDeployment, type BuiltTx, MeshWallet, TxBuilder, chainTime,
-  creditSchedule, formatOutputRef, hasBundledBlueprint, installmentSchedule, launchAdelantoSettings,
-  maxCampaignReceipts, paymentKey, prepareAdelantoCampaign,
+  type CampaignTerms, creditSchedule, formatOutputRef, hasBundledBlueprint, launchAdelantoSettings,
+  maxCampaignReceipts, paymentKey, prepareAdelantoCampaign, type ReleaseSchedule,
 } from "cardano-hackathon-off-chain";
 import {
   createProvider, loadConnectionEnv, resolveNetwork, topupOnDevnet, waitForTx,
@@ -122,6 +122,35 @@ function claveDeDireccion(direccion: string, red: RedAdelanto) {
   }
 }
 
+// The two places that know which schedule the contract checks. Today it is
+// installments counted from the settlement. When the validator vests linearly
+// both change together: this one returns `{ kind: "linear", start, end }` from
+// the new terms, and `terminosDeLiberacion` writes those terms.
+
+/**
+ * How a campaign's credits unlock. Settlement can only come at or after the
+ * deadline, so until it does the schedule counts from the deadline and gives
+ * the earliest dates.
+ */
+function liberacionDe(terms: CampaignTerms, liquidada: number | null): ReleaseSchedule {
+  return {
+    kind: "installments",
+    firstAt: (liquidada ?? terms.deadline) + terms.firstDelayMs,
+    intervalMs: terms.intervalMs,
+    installments: terms.installments,
+  };
+}
+
+/**
+ * The terms that hand the credits over little by little during `semanas`
+ * weeks from the settlement: one part a day, the closest the installments of
+ * today's contract get to a line. At the end of each day it unlocks what a
+ * linear schedule over the same weeks does.
+ */
+function terminosDeLiberacion(semanas: number) {
+  return { installments: semanas * 7, intervalMs: 86_400_000, firstDelayMs: 0 };
+}
+
 async function leerCampana(conexion: Conexion, id: string, direccion: string | null): Promise<CampanaEnRed | null> {
   const registro = await abrirCampana(conexion, id);
   if (!registro) return null;
@@ -150,9 +179,7 @@ async function leerCampana(conexion: Conexion, id: string, direccion: string | n
     cierre: terms.deadline,
     liquidada,
     ahora: conexion.now,
-    cantidadEntregas: terms.installments,
-    intervaloMs: terms.intervalMs,
-    demoraInicialMs: terms.firstDelayMs,
+    liberacion: liberacionDe(terms, liquidada),
     depositoRecibo: terms.reserve.toString(),
     aporteDisponible: state.status.kind === "fundraising" && conexion.now < terms.deadline &&
       state.receipts < maxCampaignReceipts && (terms.cap === null || state.raised < terms.cap),
@@ -165,14 +192,6 @@ async function leerCampana(conexion: Conexion, id: string, direccion: string | n
         recibidos: datum.claimed.toString(),
         pendientes: (schedule.face - datum.claimed).toString(),
         disponibles: schedule.claimable.toString(),
-        // Settlement can only come at or after the deadline, so until it does
-        // the deadline gives the earliest dates.
-        entregas: installmentSchedule(datum.principal, terms, liquidada ?? terms.deadline).map((entrega) => ({
-          fecha: entrega.at,
-          creditos: entrega.credits.toString(),
-          estado: liquidada === null || entrega.at > conexion.now ? "pendiente" as const :
-            entrega.cumulative <= datum.claimed ? "entregada" as const : "disponible" as const,
-        })),
       };
     }),
     saldo: saldo.toString(),
@@ -256,8 +275,7 @@ async function prepararApertura(
   const target = BigInt(campo(body, "amount", /^[1-9]\d{0,14}$/));
   const bonusBps = BigInt(campo(body, "bonus", /^(?:0|[1-9]\d{0,3})$/));
   const dias = Number(campo(body, "days", /^(?:[1-9]|[1-8]\d|90)$/));
-  const installments = Number(campo(body, "installments", /^(?:[1-9]|1[0-2])$/));
-  const semanas = Number(campo(body, "weeks", /^[1-4]$/));
+  const semanas = Number(campo(body, "weeks", /^(?:[1-9]|[1-4]\d|5[0-2])$/));
   if (bonusBps > 5000n) throw new AdelantoError("El extra máximo del devnet es 50 %.");
   if (!hasBundledBlueprint()) throw new AdelantoError("Primero compilá los contratos de Adelanto.", 503);
 
@@ -278,7 +296,7 @@ async function prepararApertura(
   const opening = await campaign.open(payer, {
     payout: address,
     target, bonusBps, cap: null, deadline: await chainTime(conexion.provider) + dias * 86_400_000,
-    installments, intervalMs: semanas * 604_800_000, firstDelayMs: 0, reserve: 3_000_000n,
+    ...terminosDeLiberacion(semanas), reserve: 3_000_000n,
   });
   await opening.sign({ signers: platform });
   return { opening, publication: { deployment: campaign.deployment, presentacion: {

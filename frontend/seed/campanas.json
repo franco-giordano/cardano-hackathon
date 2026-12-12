@@ -32,8 +32,8 @@
       "capAda": null,
       "bonusBps": 3000,
       "closesInHours": 504,
-      "installments": 4,
-      "intervalSeconds": 1209600
+      "installments": 56,
+      "intervalSeconds": 86400
     },
     "contributedAda": 82
   },
@@ -51,8 +51,8 @@
       "capAda": null,
       "bonusBps": 1500,
       "closesInHours": 720,
-      "installments": 6,
-      "intervalSeconds": 2419200
+      "installments": 168,
+      "intervalSeconds": 86400
     },
     "contributedAda": 320
   },
@@ -70,8 +70,8 @@
       "capAda": null,
       "bonusBps": 2500,
       "closesInHours": 168,
-      "installments": 8,
-      "intervalSeconds": 604800
+      "installments": 56,
+      "intervalSeconds": 86400
     },
     "contributedAda": 135
   },
@@ -89,8 +89,8 @@
       "capAda": 200,
       "bonusBps": 2500,
       "closesInHours": 336,
-      "installments": 4,
-      "intervalSeconds": 1209600
+      "installments": 56,
+      "intervalSeconds": 86400
     },
     "contributedAda": 200
   },

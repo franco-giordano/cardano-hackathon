@@ -46,10 +46,16 @@ billetera del comercio firma la misma transacción antes de que se envíe.
 
 Con la billetera conectada, la página de la campaña muestra en **Tu aporte**
 cuánto pusiste, un gráfico de los créditos que vas a tener habilitados al
-final de cada día y la lista de lo que recibís cada día. Si aportaste más de
-una vez, todo se suma. Las fechas son estimadas hasta que la campaña se
-liquida. En las campañas del seed que entregan cada pocos segundos, todas las
-entregas caen el mismo día y el gráfico tiene un solo escalón.
+final de cada día y a qué ritmo llegan. Si aportaste más de una vez, todo se
+suma. Las fechas son estimadas hasta que la campaña se liquida.
+
+Los créditos se habilitan de a poco. Al crear una campaña, el comercio elige
+durante cuántas semanas; la web la abre con una parte por día, hasta que el
+contrato tenga vesting lineal. Cuatro campañas del seed duran 8 o 24 semanas.
+**Café Lo de Marta** y **Heladería Don Tito** habilitan todo en segundos,
+para probar el cobro sin esperar: en ellas el gráfico tiene un solo escalón.
+Las campañas que ya estaban abiertas en tu devnet conservan sus términos
+anteriores.
 
 Al cerrar el plazo, **Liquidar campaña** libera lo recaudado al comercio. La
 campaña pasa entonces a **Cerradas**, en **Explorar** y en **Tu comercio**,

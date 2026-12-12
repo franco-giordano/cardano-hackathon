@@ -123,19 +123,26 @@ cerradas se ordenan de la más reciente a la más antigua: por el momento de la
 liquidación o, si se canceló, por su plazo, porque la cancelación no registra
 fecha.
 
-La web muestra el cronograma de cada aporte con la misma cuenta que valida el
-contrato: la fecha y los créditos de cada entrega. En la página de la campaña,
-los aportes de una misma billetera se muestran como un solo cronograma por
-día: se suma lo que se habilita cada día, sin importar de qué recibo viene. Un
-gráfico muestra cuántos créditos lleva habilitados ese cronograma al final de
-cada día, siempre por día. Mis créditos resume cada campaña con los totales de
-todos los recibos de la billetera. Recibir lo habilitado de varios recibos
-requiere una transacción y una firma por recibo.
+La web calcula cuántos créditos lleva habilitados un aporte con la misma
+cuenta que valida el contrato, y siempre lo dice por día: cuánto vas a tener
+al final de cada día. En la página de la campaña, los aportes de una misma
+billetera se suman en un solo gráfico, con el ritmo en una frase ("unos 2
+créditos por día, del 12/12 al 5/2"). Mis créditos resume cada campaña con
+los totales de todos los recibos de la billetera. Recibir lo habilitado de
+varios recibos requiere una transacción y una firma por recibo.
+
+El contrato pasa de entregas a vesting lineal. La web ya trata la liberación
+como un cronograma que puede ser de las dos clases: entregas, con la regla
+Deliver de hoy, o lineal, con la cuenta del vesting de la Contracts Library
+(`floor(total × (ahora − inicio) / (fin − inicio))`). Hasta que el contrato
+cambie, las campañas que abre la web piden una duración en semanas y se abren
+con una entrega por día durante ese plazo y sin demora inicial. Al final de
+cada día eso habilita lo mismo que un vesting lineal sobre las mismas semanas.
 
 Antes de la liquidación las fechas son estimadas y se cuentan desde el plazo,
 que es el momento más temprano en que la campaña puede liquidarse. Después
-son exactas. El recibo sale de la cadena con su última entrega, así que la web
-deja de mostrar ese aporte.
+son exactas. El recibo sale de la cadena cuando se entregó todo, así que la
+web deja de mostrar ese aporte.
 
 Una campaña puede liquidarse desde la web al vencer su plazo. El titular puede
 emitir las entregas habilitadas de sus recibos y solicitar el canje de créditos

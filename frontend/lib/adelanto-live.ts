@@ -1,3 +1,7 @@
+import {
+  scheduleEnd, scheduleStart, unlockedAt, type ReleaseSchedule,
+} from "cardano-hackathon-off-chain/math";
+
 export type RedAdelanto = {
   nombre: string;
   networkId: number;
@@ -20,21 +24,17 @@ export type CampanaEnRed = {
   /** When the campaign was settled; null while it is open or once cancelled. */
   liquidada: number | null;
   ahora: number;
-  cantidadEntregas: number;
-  intervaloMs: number;
-  demoraInicialMs: number;
+  /**
+   * How the credits of every receipt unlock. Exact once the campaign is
+   * settled. Until then it counts from the deadline, the earliest the
+   * campaign can settle, so its dates are the earliest possible ones.
+   */
+  liberacion: ReleaseSchedule;
   depositoRecibo: string;
   aporteDisponible: boolean;
   recibos: ReciboEnRed[];
   saldo: string;
   esComercio: boolean;
-};
-
-export type EntregaEnRed = {
-  /** Exact once the campaign is settled; until then, counted from its close. */
-  fecha: number;
-  creditos: string;
-  estado: "entregada" | "disponible" | "pendiente";
 };
 
 /** One contribution of the connected wallet, with the credits it still owes. */
@@ -45,8 +45,8 @@ export type ReciboEnRed = {
   creditos: string;
   recibidos: string;
   pendientes: string;
+  /** What a delivery would bring right now. */
   disponibles: string;
-  entregas: EntregaEnRed[];
 };
 
 export type CatalogoAdelanto = {
@@ -103,16 +103,11 @@ export function mostrarCreditos(unidades: string | bigint, decimales = 6): strin
 const FECHA = {
   day: "numeric", month: "numeric", year: "numeric", hour: "2-digit", minute: "2-digit", hourCycle: "h23",
 } as const;
-const fechaCorta = new Intl.DateTimeFormat("es-AR", FECHA);
-const fechaConSegundos = new Intl.DateTimeFormat("es-AR", { ...FECHA, second: "2-digit" });
+const fecha = new Intl.DateTimeFormat("es-AR", FECHA);
 
-/**
- * A moment on chain as a date and a time: "12/12/2026, 21:38". The devnet
- * campaigns deliver seconds apart, so a schedule that tight shows the seconds
- * too.
- */
-export function mostrarFecha(ms: number, conSegundos = false): string {
-  return (conSegundos ? fechaConSegundos : fechaCorta).format(ms);
+/** A moment on chain as a date and a time: "12/12/2026, 21:38". */
+export function mostrarFecha(ms: number): string {
+  return fecha.format(ms);
 }
 
 const dia = new Intl.DateTimeFormat("es-AR", { day: "numeric", month: "numeric", year: "numeric" });
@@ -123,13 +118,6 @@ export function mostrarDia(ms: number, corto = false): string {
   return (corto ? diaCorto : dia).format(ms);
 }
 
-const hora = new Intl.DateTimeFormat("es-AR", { hour: "2-digit", minute: "2-digit", hourCycle: "h23" });
-
-/** A time of day: "21:38". */
-export function mostrarHora(ms: number): string {
-  return hora.format(ms);
-}
-
 /** One amount added over all the receipts a wallet holds in a campaign. */
 export function sumarRecibos(
   recibos: ReciboEnRed[], campo: "principal" | "creditos" | "recibidos" | "pendientes" | "disponibles",
@@ -137,58 +125,26 @@ export function sumarRecibos(
   return recibos.reduce((total, recibo) => total + BigInt(recibo[campo]), 0n);
 }
 
+const DIA = 86_400_000;
+
 /** The first instant of the day a moment falls on, in the browser's time zone. */
 function inicioDelDia(ms: number, corrido = 0): number {
   const fecha = new Date(ms);
   return new Date(fecha.getFullYear(), fecha.getMonth(), fecha.getDate() + corrido).getTime();
 }
 
-/** What a wallet gets from a campaign on one day, over all its receipts. */
-export type EntregaDelDia = {
-  /** The day's first instant. */
-  dia: number;
-  creditos: bigint;
-  /** "parcial": some of it is claimed already and the rest is not. */
-  estado: EntregaEnRed["estado"] | "parcial";
-  /** When it unlocks, if all of it unlocks at one moment of the day. */
-  momento: number | null;
-};
-
-/**
- * The deliveries of several receipts as one schedule by day: what a person
- * cares about is what each day brings, whichever receipt it comes from and
- * however many deliveries make it up.
- */
-export function entregasPorDia(recibos: ReciboEnRed[]): EntregaDelDia[] {
-  const dias = new Map<number, EntregaDelDia & { estados: Set<EntregaEnRed["estado"]> }>();
-  for (const entrega of recibos.flatMap((recibo) => recibo.entregas)) {
-    const dia = inicioDelDia(entrega.fecha);
-    const anterior = dias.get(dia);
-    const estados = (anterior?.estados ?? new Set()).add(entrega.estado);
-    dias.set(dia, {
-      dia,
-      creditos: (anterior?.creditos ?? 0n) + BigInt(entrega.creditos),
-      estados,
-      // All of one kind keeps the kind. Otherwise what counts is whether any
-      // of it is in the wallet already, and then whether any can be claimed.
-      estado: estados.size === 1 ? entrega.estado : estados.has("entregada") ? "parcial" : "disponible",
-      momento: !anterior || anterior.momento === entrega.fecha ? entrega.fecha : null,
-    });
-  }
-  return [...dias.values()].sort((a, b) => a.dia - b.dia);
+/** The last instant of the day a moment falls on. */
+export function finDelDia(ms: number): number {
+  return inicioDelDia(ms, 1) - 1;
 }
 
-/** The credits still locked that unlock first, and the day they do. */
-export function proximaEntrega(recibos: ReciboEnRed[]): { dia: number; creditos: bigint } | null {
-  const pendientes = recibos.flatMap((recibo) => recibo.entregas).filter((entrega) => entrega.estado === "pendiente");
-  if (pendientes.length === 0) return null;
-  const dia = inicioDelDia(Math.min(...pendientes.map((entrega) => entrega.fecha)));
-  return {
-    dia,
-    creditos: pendientes.reduce(
-      (total, entrega) => inicioDelDia(entrega.fecha) === dia ? total + BigInt(entrega.creditos) : total, 0n,
-    ),
-  };
+/**
+ * What a schedule has unlocked by `en` of the credits of several receipts.
+ * Each receipt is cut on its own, as the contract does, so the sum is what
+ * the wallet can really hold by then.
+ */
+export function habilitados(creditos: (string | bigint)[], liberacion: ReleaseSchedule, en: number): bigint {
+  return creditos.reduce<bigint>((total, monto) => total + unlockedAt(BigInt(monto), liberacion, en), 0n);
 }
 
 /** What a schedule has unlocked once a day is over. */
@@ -201,31 +157,80 @@ export type CreditosDelDia = {
 
 /**
  * The credits a schedule has unlocked by the end of each day, from the day
- * before its first delivery, which ends with none, to the day of the last
- * one. It is always by day, however close the deliveries are: what a person
- * asks is what they will have when the day is over. Days are counted on the
- * calendar, so one with a clock change still ends at midnight. Empty only for
- * a schedule with no deliveries, or one too long to draw day by day.
+ * before it starts, which ends with none, to the day it unlocks the last of
+ * them. It is always by day, whether the schedule moves in installments or
+ * every second: what a person asks is what they will have when the day is
+ * over. Days are counted on the calendar, so one with a clock change still
+ * ends at midnight. Empty only for a schedule too long to draw day by day.
  */
-export function creditosPorDia(entregas: { dia: number; creditos: bigint }[]): CreditosDelDia[] {
-  if (entregas.length === 0) return [];
-  const ultimo = entregas.at(-1)!.dia;
+export function creditosPorDia(creditos: (string | bigint)[], liberacion: ReleaseSchedule): CreditosDelDia[] {
+  const primero = scheduleStart(liberacion);
+  const ultimo = scheduleEnd(liberacion);
   const dias: CreditosDelDia[] = [];
-  for (let i = -1; inicioDelDia(entregas[0].dia, i) <= ultimo; i++) {
+  for (let i = -1; inicioDelDia(primero, i) <= ultimo; i++) {
     if (dias.length > 1100) return [];
-    const hasta = inicioDelDia(entregas[0].dia, i + 1);
-    dias.push({
-      desde: inicioDelDia(entregas[0].dia, i),
-      hasta,
-      creditos: entregas.reduce((total, entrega) => entrega.dia < hasta ? total + entrega.creditos : total, 0n),
-    });
+    const hasta = inicioDelDia(primero, i + 1);
+    dias.push({ desde: inicioDelDia(primero, i), hasta, creditos: habilitados(creditos, liberacion, hasta - 1) });
   }
   return dias;
 }
 
-/** Whether a campaign's deliveries are close enough to need the seconds. */
-export function entregasPorSegundos(campana: Pick<CampanaEnRed, "intervaloMs">): boolean {
-  return campana.intervaloMs < 3_600_000;
+/** The pace of a schedule, in the terms a person would ask about it. */
+export type Ritmo =
+  /** Everything unlocks within one day. */
+  | { tipo: "un-dia"; dia: number }
+  /** In parts several days apart. */
+  | { tipo: "cada"; dias: number; creditos: bigint; desde: number; hasta: number }
+  /** A little every day: daily parts, or a line that never stops. */
+  | { tipo: "por-dia"; creditos: bigint; desde: number; hasta: number };
+
+/** The time a schedule takes to hand everything over. */
+function periodo(liberacion: ReleaseSchedule): number {
+  // Installments start with a part already unlocked, which stands for the
+  // interval before it.
+  return scheduleEnd(liberacion) - scheduleStart(liberacion) +
+    (liberacion.kind === "installments" ? liberacion.intervalMs : 0);
+}
+
+/** How `total` credits arrive under a schedule: how much, how often, and between which days. */
+export function ritmo(total: bigint, liberacion: ReleaseSchedule): Ritmo {
+  const desde = scheduleStart(liberacion);
+  const hasta = scheduleEnd(liberacion);
+  if (inicioDelDia(desde) === inicioDelDia(hasta)) return { tipo: "un-dia", dia: desde };
+  if (liberacion.kind === "installments" && liberacion.intervalMs > DIA && liberacion.intervalMs % DIA === 0) {
+    return {
+      tipo: "cada", dias: liberacion.intervalMs / DIA, creditos: total / BigInt(liberacion.installments), desde, hasta,
+    };
+  }
+  return { tipo: "por-dia", creditos: (total * BigInt(DIA)) / BigInt(periodo(liberacion)), desde, hasta };
+}
+
+/**
+ * The pace of a schedule in one sentence, with the amounts cut to `decimales`:
+ * "Unos 0,22 créditos por día, del 12/12/2026 al 5/2/2027."
+ */
+export function describirRitmo(total: bigint, liberacion: ReleaseSchedule, decimales?: number): string {
+  const paso = ritmo(total, liberacion);
+  if (paso.tipo === "un-dia") return `Todo se habilita el ${mostrarDia(paso.dia)}.`;
+  const cuanto = paso.tipo === "cada"
+    ? `${mostrarCreditos(paso.creditos, decimales)} créditos cada ${paso.dias} días`
+    : `Unos ${mostrarCreditos(paso.creditos, decimales)} créditos por día`;
+  return `${cuanto}, del ${mostrarDia(paso.desde)} al ${mostrarDia(paso.hasta)}.`;
+}
+
+/**
+ * What to say next to a schedule while the campaign is not settled: its dates
+ * count from the close and move if the campaign settles later.
+ */
+export const FECHAS_ESTIMADAS =
+  "Fechas estimadas: cuentan desde el cierre de la campaña y quedan fijas cuando se liquida.";
+
+/** How long a schedule lasts, as "8 semanas" or "10 días"; null when it fits in a day. */
+export function duracion(liberacion: ReleaseSchedule): string | null {
+  const dias = Math.round(periodo(liberacion) / DIA);
+  if (dias < 1) return null;
+  if (dias % 7 === 0) return dias === 7 ? "1 semana" : `${dias / 7} semanas`;
+  return dias === 1 ? "1 día" : `${dias} días`;
 }
 
 /** Past its deadline and not settled yet: anyone can settle it. */

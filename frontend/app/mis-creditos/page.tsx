@@ -6,8 +6,9 @@ import Link from "next/link";
 import { EstadoTransaccion, useCampanasEnRed, useTransaccion } from "@/components/adelanto-en-red";
 import { useBilletera } from "@/components/billetera-contexto";
 import { Encabezado, Pagina } from "@/components/encabezado";
+import { scheduleEnd, scheduleStart } from "cardano-hackathon-off-chain/math";
 import {
-  mostrarAda, mostrarCreditos, mostrarDia, proximaEntrega, sumarRecibos, type CampanaEnRed,
+  finDelDia, habilitados, mostrarAda, mostrarCreditos, mostrarDia, sumarRecibos, type CampanaEnRed,
 } from "@/lib/adelanto-live";
 import { ESTILO_BOTON, ESTILO_GRILLA, ESTILO_TITULO } from "@/lib/estilos";
 
@@ -26,7 +27,13 @@ function Tenencia({ campana, actualizar }: { campana: CampanaEnRed; actualizar: 
   const [avance, setAvance] = useState<string>();
   const { recibos } = campana;
   const listos = recibos.filter((recibo) => BigInt(recibo.disponibles) > 0n);
-  const proxima = proximaEntrega(recibos);
+  const disponibles = sumarRecibos(recibos, "disponibles");
+  // What the day ends with: the schedule may unlock more before midnight than
+  // a delivery would bring right now.
+  const alFinalDeHoy = habilitados(
+    recibos.map((recibo) => recibo.creditos), campana.liberacion, finDelDia(campana.ahora),
+  ) - sumarRecibos(recibos, "recibidos");
+  const termina = scheduleEnd(campana.liberacion);
 
   async function recibir() {
     // The receipts not delivered yet keep their reference while the others
@@ -51,11 +58,18 @@ function Tenencia({ campana, actualizar }: { campana: CampanaEnRed; actualizar: 
             {recibos.length > 1 && ` en ${recibos.length} aportes`}.
           </p>
           <p>{mostrarCreditos(sumarRecibos(recibos, "pendientes"), DECIMALES)} créditos por entregar.</p>
-          {proxima && (
+          {campana.liquidada === null ? (
             <p>
-              Próxima entrega: {mostrarCreditos(proxima.creditos, DECIMALES)} créditos el {mostrarDia(proxima.dia)}
-              {campana.liquidada === null && " (fecha estimada, desde el cierre de la campaña)"}.
+              Empezás a recibirlos cuando la campaña se liquide: como muy pronto,
+              el {mostrarDia(scheduleStart(campana.liberacion))}.
             </p>
+          ) : campana.ahora < termina && (
+            <>
+              {alFinalDeHoy > disponibles && (
+                <p>Al final de hoy vas a poder recibir {mostrarCreditos(alFinalDeHoy, DECIMALES)} créditos.</p>
+              )}
+              <p>Terminan de habilitarse el {mostrarDia(termina)}.</p>
+            </>
           )}
         </div>
       )}
@@ -63,7 +77,7 @@ function Tenencia({ campana, actualizar }: { campana: CampanaEnRed; actualizar: 
         <>
           <button type="button" className={ESTILO_BOTON.secundario} disabled={cobro.ocupado || !!avance}
             onClick={recibir}>
-            Recibir {mostrarCreditos(sumarRecibos(recibos, "disponibles"), DECIMALES)} créditos
+            Recibir {mostrarCreditos(disponibles, DECIMALES)} créditos
           </button>
           {listos.length > 1 && (
             <p className="font-body-sm text-body-sm text-on-surface-variant">

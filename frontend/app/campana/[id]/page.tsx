@@ -9,7 +9,7 @@ import { EstadoTransaccion, useCampanasEnRed, useTransaccion } from "@/component
 import { Encabezado, Pagina } from "@/components/encabezado";
 import { TuAporte } from "@/components/tu-aporte";
 import { ValeCompra } from "@/components/vale-compra";
-import { entregasPorSegundos, mostrarAda, mostrarFecha, type CampanaEnRed } from "@/lib/adelanto-live";
+import { duracion, mostrarAda, mostrarFecha, type CampanaEnRed } from "@/lib/adelanto-live";
 import { ESTILO_BOTON } from "@/lib/estilos";
 import { porcentaje } from "@/lib/formato";
 
@@ -21,7 +21,8 @@ function Contenido({ campana, propia, errorPropio, actualizar }: {
   actualizar: () => void;
 }) {
   const avance = Number(BigInt(campana.recaudado) * 100n / BigInt(campana.meta));
-  const plazo = mostrarFecha(campana.cierre, entregasPorSegundos(campana));
+  const plazo = mostrarFecha(campana.cierre);
+  const durante = duracion(campana.liberacion);
   const cerrada = campana.ahora >= campana.cierre;
   const cierre = useTransaccion(actualizar);
 
@@ -59,8 +60,9 @@ function Contenido({ campana, propia, errorPropio, actualizar }: {
         <section className="order-last flex flex-col gap-space-sm border border-primary-container bg-surface-container-lowest p-space-md lg:order-none">
           <h2 className="font-headline-sm text-headline-sm text-primary">Cómo te llegan los créditos</h2>
           <p>El comercio cobra al liquidarse la campaña, con una comisión del {porcentaje(BigInt(campana.comisionBps))} %.
-            Los créditos se habilitan en {campana.cantidadEntregas} {campana.cantidadEntregas === 1 ? "entrega" : "entregas"}
-            {" "}según el cronograma de la campaña.</p>
+            {" "}{durante
+              ? `Tus créditos se habilitan de a poco durante ${durante}, desde la liquidación.`
+              : "Tus créditos se habilitan el día en que se liquida la campaña."}</p>
           <p>Si la plataforma cancela la campaña antes de liquidarla, recuperás tu aporte y el depósito del recibo.</p>
         </section>
       </div>
