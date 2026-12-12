@@ -14,11 +14,11 @@ they backed.
 Suppose Marta's café sets a target of 1,000 ADA and raises 800 ADA. The campaign
 settles normally. With an illustrative fee of 4%, Adelanto receives 32 ADA and
 Marta receives 768 ADA in one payment. Anyone who contributed 100 ADA with a
-20% bonus earns 120 ADA in spending credit. With three equal installments, they
-can receive 40 ADA in credit when the first installment unlocks and another
-40 ADA on each of the next two dates. The campaign can set a delay before that
-first installment. Anyone may submit delivery for the original buyer, and any
-missed installments arrive together with the next delivery.
+20% bonus earns 120 ADA in spending credit. If it vests over 30 days, the
+buyer can claim 20 on day 5 and another 40 on day 15. If they wait until day
+30, they can claim all 120 in one transaction. The campaign can set a delay
+before vesting starts. Unclaimed credits remain available to the buyer
+after vesting ends.
 
 A customer who can no longer use their balance can give it to someone else or
 list it for sale. For example, they can sell 40 ADA in café credit for 30 ADA.
@@ -50,7 +50,7 @@ merchant.
 | Surface | What it shows or lets people do |
 | --- | --- |
 | Campaign | Informational target, amount raised, deadline, merchant reputation, bonus and credit schedule. |
-| Customer wallet | Pending and unlocked balances by merchant, next unlock date, delivery status, transfers and redemptions. |
+| Customer wallet | Claimable and still-vesting balances by merchant, vesting end date, claims, transfers and redemptions. |
 | Marketplace | Offers by merchant with the credit face value and asking price. Buyers see where they can spend the credit before confirming. |
 | Merchant dashboard | Campaign status, expected net payout and a way to confirm redemptions. |
 | Platform dashboard | Merchant review, approval of campaign terms and authorized cancellation before payout. |
@@ -61,9 +61,9 @@ Campaign contracts enforce escrow, settlement, atomic cancellation refunds,
 credit issuance and redemptions. A timelocked ContractsLibrary Settings registry
 lets the platform upgrade campaign logic while keeping the same address and
 tokens. The platform handles merchant checks, reviews and offer discovery off
-chain. A future scheduled job can submit deliveries for buyers. The marketplace should settle payment and token transfer
+chain. The buyer signs each vesting claim. The marketplace should settle payment and token transfer
 together. The frontend should show credits as shop-specific balances throughout
-the purchase, delivery and resale flows.
+the purchase, claim and resale flows.
 
 Run `just test-on-chain` for the validator scenarios. The
 [CLI guide](../off-chain/README.md) describes the devnet demos for settlement

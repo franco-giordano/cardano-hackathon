@@ -1,17 +1,16 @@
 use aiken/collection/list
 use aiken/collection/pairs
 use aiken/interval.{Finite, is_entirely_before}
-use aiken/math.{min}
 use campaign/marketplace
 use campaign/state
 use campaign/types.{
   BuyOffer, CampaignDatum, CampaignOutput, Cancel, Cancelled, Commission,
-  Contribute, Contribution, Create, CreditDelivery, Deliver, Fundraising,
-  MerchantProceeds, MintAction, Offer, PrincipalRefund, Receipt, ReceiptDeposit,
-  Redeem, Settle, Settled, SpendAction, State, UpdateSupply, UseReceipt,
-  WithdrawOffer, basis_points, credit_token, max_receipts, receipt_token,
-  state_token,
+  Contribute, Contribution, Create, Fundraising, MerchantProceeds, MintAction,
+  Offer, PrincipalRefund, Receipt, Redeem, Settle, Settled, SpendAction, State,
+  UpdateSupply, UseReceipt, WithdrawOffer, basis_points, credit_token,
+  max_receipts, receipt_token, state_token,
 }
+use campaign/vesting
 use cardano/address.{Script, VerificationKey, from_verification_key}
 use cardano/assets.{AssetName, PolicyId}
 use cardano/transaction.{Input, OutputReference, Spend, Transaction, find_input}
@@ -54,9 +53,8 @@ pub fn validate_mint(
           None -> True
           Some(cap) -> cap > 0
         },
-        terms.installments > 0,
-        terms.interval_ms > 0,
-        terms.first_delay_ms >= 0,
+        terms.vesting_delay_ms >= 0,
+        terms.vesting_duration_ms > 0,
         terms.reserve > 0,
         terms.bonus_bps >= 0 && terms.bonus_bps <= params.max_bonus_bps,
         terms.fee_bps == params.fee_bps && terms.fee_bps >= 0 && terms.fee_bps < basis_points,
@@ -110,8 +108,7 @@ pub fn validate_spend(
       expect Some(raw) = pairs.get_first(tx.redeemers, Spend(campaign_ref))
       expect campaign_action: SpendAction = raw
       when campaign_action is {
-        Deliver { receipt } -> receipt == own_ref
-        Cancel -> True
+        Settle | Cancel -> True
         _ -> False
       }
     }
@@ -158,7 +155,7 @@ fn spend_state(
       state.write_receipt(
         tx,
         policy,
-        Receipt { buyer, principal, claimed: 0 },
+        Receipt { buyer, principal },
         terms.reserve,
       ) && state.check_transition(
         tx,
@@ -177,6 +174,12 @@ fn spend_state(
       expect Finite(lower) = tx.validity_range.lower_bound.bound_type
       expect Finite(upper) = tx.validity_range.upper_bound.bound_type
       expect lower >= terms.deadline && upper - lower <= settlement_window
+      let credits = vesting.lock_receipts(tx, policy, own_ref, current, lower)
+      let mint = if current.receipts == 0 {
+        []
+      } else {
+        [Pair(credit_token, credits), Pair(receipt_token, -current.receipts)]
+      }
       let fee = current.escrow * terms.fee_bps / basis_points
       state.check_payment(tx, own_ref, Commission, terms.treasury, fee) && state.check_payment(
         tx,
@@ -187,8 +190,13 @@ fn spend_state(
       ) && state.check_transition(
         tx,
         policy,
-        CampaignDatum { ..current, status: Settled { at: lower }, escrow: 0 },
-        [],
+        CampaignDatum {
+          ..current,
+          status: Settled { at: lower },
+          escrow: 0,
+          receipts: 0,
+        },
+        mint,
       )
     }
     Cancel -> {
@@ -214,7 +222,6 @@ fn spend_state(
             own_ref,
             item.output_reference,
           )
-          expect record.claimed == 0
           expect
             state.check_payment(
               tx,
@@ -238,45 +245,6 @@ fn spend_state(
         CampaignDatum { ..current, status: Cancelled, escrow: 0, receipts: 0 },
         mint,
       )
-    }
-    Deliver { receipt } -> {
-      expect Settled { at } = current.status
-      expect Finite(lower) = tx.validity_range.lower_bound.bound_type
-      let first_at = at + terms.first_delay_ms
-      expect lower >= first_at
-      let (record, deposit) = state.linked_receipt(tx, policy, own_ref, receipt)
-      let face = record.principal * ( basis_points + terms.bonus_bps ) / basis_points
-      let installments = min(
-        terms.installments,
-        1 + ( lower - first_at ) / terms.interval_ms,
-      )
-      let claimed = face * installments / terms.installments
-      let amount = claimed - record.claimed
-      expect amount > 0
-      let delivery = state.tagged_output(tx, receipt, CreditDelivery)
-      expect delivery.address == from_verification_key(record.buyer)
-      expect assets.quantity_of(delivery.value, policy, credit_token) == amount
-      if claimed == face {
-        state.check_payment(
-          tx,
-          receipt,
-          ReceiptDeposit,
-          from_verification_key(record.buyer),
-          deposit,
-        ) && state.check_transition(
-          tx,
-          policy,
-          CampaignDatum { ..current, receipts: current.receipts - 1 },
-          [Pair(credit_token, amount), Pair(receipt_token, -1)],
-        )
-      } else {
-        state.write_receipt(tx, policy, Receipt { ..record, claimed }, deposit) && state.check_transition(
-          tx,
-          policy,
-          current,
-          [Pair(credit_token, amount)],
-        )
-      }
     }
     Redeem { holder, amount } -> {
       expect Settled { .. } = current.status
