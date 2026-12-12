@@ -123,6 +123,16 @@ export function mostrarDia(ms: number, corto = false): string {
   return (corto ? diaCorto : dia).format(ms);
 }
 
+const hora = new Intl.DateTimeFormat("es-AR", { hour: "2-digit", minute: "2-digit", hourCycle: "h23" });
+const horaConSegundos = new Intl.DateTimeFormat("es-AR", {
+  hour: "2-digit", minute: "2-digit", second: "2-digit", hourCycle: "h23",
+});
+
+/** A time of day: "21:38", or "21:38:10". */
+export function mostrarHora(ms: number, conSegundos = false): string {
+  return (conSegundos ? horaConSegundos : hora).format(ms);
+}
+
 /** One row of a wallet's schedule in a campaign, over all its receipts. */
 export type EntregaCombinada = {
   fecha: number;
@@ -149,37 +159,52 @@ export function combinarEntregas(recibos: ReciboEnRed[]): EntregaCombinada[] {
   return [...porFecha.values()].sort((a, b) => a.fecha - b.fecha);
 }
 
-/** What a schedule has unlocked once a day is over. */
-export type CreditosDelDia = {
-  /** The day's first instant and the next day's, in the browser's time zone. */
-  desde: number;
-  hasta: number;
-  creditos: bigint;
+/** The step a schedule is read at: days for a real campaign, less on a devnet. */
+export type Periodo = "dia" | "hora" | "minuto" | "segundo";
+
+const DURACION: Record<Exclude<Periodo, "dia">, number> = { hora: 3_600_000, minuto: 60_000, segundo: 1_000 };
+
+/** What a schedule has unlocked once each period is over. */
+export type CreditosEnElTiempo = {
+  periodo: Periodo;
+  /** Consecutive periods: each one's first instant, the next one's, and the credits unlocked by then. */
+  tramos: { desde: number; hasta: number; creditos: bigint }[];
 };
 
 /**
- * The credits a schedule has unlocked by the end of each day, from the day
- * before its first delivery, which ends with none, to the day of the last one.
- * Empty for a schedule too long to draw day by day.
+ * The credits a schedule has unlocked by the end of each period, from the
+ * period before its first delivery, which ends with none, to the one of the
+ * last. The period is the day when the deliveries span one or more. A devnet
+ * campaign that delivers within hours, minutes or seconds is read at that
+ * step, so it draws too. Null when every delivery comes at once, or when the
+ * schedule is too long to draw day by day.
  */
-export function creditosPorDia(entregas: { fecha: number; creditos: bigint }[]): CreditosDelDia[] {
-  if (entregas.length === 0) return [];
-  const primera = new Date(entregas[0].fecha);
+export function creditosEnElTiempo(entregas: { fecha: number; creditos: bigint }[]): CreditosEnElTiempo | null {
+  if (entregas.length === 0) return null;
+  const primera = entregas[0].fecha;
   const ultima = entregas.at(-1)!.fecha;
-  const dias: CreditosDelDia[] = [];
-  // Days are counted on the calendar, so one with a clock change still ends at midnight.
-  const medianoche = (i: number) =>
-    new Date(primera.getFullYear(), primera.getMonth(), primera.getDate() + i).getTime();
-  for (let i = -1; medianoche(i) <= ultima; i++) {
-    if (dias.length > 1100) return [];
-    const hasta = medianoche(i + 1);
-    dias.push({
-      desde: medianoche(i),
+  const lapso = ultima - primera;
+  const periodo: Periodo | undefined = lapso >= 86_400_000 ? "dia" :
+    (["hora", "minuto", "segundo"] as const).find((candidato) => lapso >= 2 * DURACION[candidato]);
+  if (!periodo) return null;
+
+  // Days are counted on the calendar, in the browser's time zone, so one with
+  // a clock change still ends at midnight. The rest are plain multiples.
+  const dia = new Date(primera);
+  const inicio = periodo === "dia"
+    ? (i: number) => new Date(dia.getFullYear(), dia.getMonth(), dia.getDate() + i).getTime()
+    : (i: number) => (Math.floor(primera / DURACION[periodo]) + i) * DURACION[periodo];
+  const tramos: CreditosEnElTiempo["tramos"] = [];
+  for (let i = -1; inicio(i) <= ultima; i++) {
+    if (tramos.length > 1100) return null;
+    const hasta = inicio(i + 1);
+    tramos.push({
+      desde: inicio(i),
       hasta,
       creditos: entregas.reduce((total, entrega) => entrega.fecha < hasta ? total + entrega.creditos : total, 0n),
     });
   }
-  return dias;
+  return { periodo, tramos };
 }
 
 /** Whether a campaign's deliveries are close enough to need the seconds. */

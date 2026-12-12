@@ -3,7 +3,7 @@
 import Link from "next/link";
 
 import {
-  combinarEntregas, creditosPorDia, entregasPorSegundos, mostrarAda, mostrarCreditos,
+  combinarEntregas, creditosEnElTiempo, entregasPorSegundos, mostrarAda, mostrarCreditos,
   type CampanaEnRed, type ReciboEnRed,
 } from "@/lib/adelanto-live";
 import { ESTILO_BOTON } from "@/lib/estilos";
@@ -50,7 +50,7 @@ function Aportes({ campana }: { campana: CampanaEnRed }) {
   // Every contribution to a campaign follows the same dates, so the wallet
   // sees one schedule: what arrives each time, whichever receipt it is from.
   const entregas = combinarEntregas(recibos);
-  const dias = creditosPorDia(entregas);
+  const enElTiempo = creditosEnElTiempo(entregas);
   return (
     <>
       <dl className="grid grid-cols-3 gap-space-sm">
@@ -58,8 +58,10 @@ function Aportes({ campana }: { campana: CampanaEnRed }) {
         <Dato nombre="Créditos totales">{mostrarCreditos(sumar(recibos, "creditos"), DECIMALES)}</Dato>
         <Dato nombre="Ya recibiste">{mostrarCreditos(sumar(recibos, "recibidos"), DECIMALES)}</Dato>
       </dl>
-      {/* Deliveries that all fall on one day make a single step: the list says it better. */}
-      {dias.length > 2 && dias.at(-1)!.creditos > 0n && <GraficoCreditos dias={dias} ahora={campana.ahora} />}
+      {/* A single delivery makes a single step: the list says it better. */}
+      {enElTiempo && enElTiempo.tramos.at(-1)!.creditos > 0n && (
+        <GraficoCreditos creditos={enElTiempo} ahora={campana.ahora} />
+      )}
       <div className="flex flex-col gap-space-xs">
         <h3 className="font-label-md text-label-md text-primary-container">Entregas</h3>
         {/* Where the sheet is wide, the list runs down two columns. */}
