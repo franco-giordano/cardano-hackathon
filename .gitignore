@@ -15,7 +15,10 @@ node_modules/
 # Local configuration and secrets. Commit .env.example as the template.
 .env
 .env.local
-frontend/.adelanto/
+/frontend/.adelanto/*
+!/frontend/.adelanto/preprod/
+/frontend/.adelanto/preprod/*
+!/frontend/.adelanto/preprod/taller-del-sur.json
 
 # Yaci DevKit runtime files (written by `just test` / `just dev` in devnet/)
 .yaci-devnet.log

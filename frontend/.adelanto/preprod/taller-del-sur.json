@@ -1,0 +1,31 @@
+{
+  "deployment": {
+    "campaignSettings": {
+      "seedUtxo": {
+        "txHash": "6d62911e09f5a5619321cae023c0d5282703c6917d6265ed6711f7589eb6d3d1",
+        "outputIndex": 0
+      },
+      "authKeyHash": "f59de17e99af4cce5888404613f2beea1e7bd3362022d14c893da3eb",
+      "applyDelay": 60000
+    },
+    "registry": {
+      "seedUtxo": {
+        "txHash": "6d339d939ec7cb89dddfdbbd2c7de14f36416dc7d114d3bc2c100c03d01e5b79",
+        "outputIndex": 3
+      },
+      "authKeyHash": "f59de17e99af4cce5888404613f2beea1e7bd3362022d14c893da3eb",
+      "applyDelay": 60000
+    },
+    "merchantSeed": {
+      "txHash": "6d339d939ec7cb89dddfdbbd2c7de14f36416dc7d114d3bc2c100c03d01e5b79",
+      "outputIndex": 1
+    }
+  },
+  "presentacion": {
+    "comercio": "Taller del Sur",
+    "barrio": "Barracas",
+    "proposito": "Comprar herramientas para ampliar el taller de carpintería.",
+    "foto": null,
+    "fotoAlt": ""
+  }
+}
