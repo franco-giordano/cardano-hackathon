@@ -4,6 +4,7 @@ import {
   bonusBps,
   creditsFor,
   failedRefund,
+  installmentSchedule,
   paymentStep,
   protocolFee,
   type Rate,
@@ -64,6 +65,91 @@ describe("bonus", () => {
   it("is zero at par and negative below it", () => {
     expect(bonusBps({ num: 1n, den: 1n })).toBe(0n);
     expect(bonusBps({ num: 9n, den: 10n })).toBeLessThan(0n);
+  });
+});
+
+describe("delivery schedule of a receipt", () => {
+  const SETTLED = 1_800_000_000_000;
+  const WEEK = 604_800_000;
+  const terms = { bonusBps: 2500n, installments: 2, intervalMs: WEEK, firstDelayMs: 0 };
+
+  it("splits Lucía's 50 credits into two deliveries a week apart", () => {
+    expect(installmentSchedule(40_000_000n, terms, SETTLED)).toEqual([
+      { at: SETTLED, credits: 25_000_000n, cumulative: 25_000_000n },
+      { at: SETTLED + WEEK, credits: 25_000_000n, cumulative: 50_000_000n },
+    ]);
+  });
+
+  it("holds the first delivery back by the first delay", () => {
+    const delayed = installmentSchedule(40_000_000n, { ...terms, firstDelayMs: 3 * WEEK }, SETTLED);
+    expect(delayed.map(({ at }) => at)).toEqual([SETTLED + 3 * WEEK, SETTLED + 4 * WEEK]);
+  });
+
+  it("lets the last delivery absorb the rounding", () => {
+    // 80 at 25 % is 100 credits; a third of that does not divide.
+    const thirds = installmentSchedule(80n, { ...terms, installments: 3 }, SETTLED);
+    expect(thirds.map(({ credits }) => credits)).toEqual([33n, 33n, 34n]);
+    expect(thirds.map(({ cumulative }) => cumulative)).toEqual([33n, 66n, 100n]);
+  });
+
+  it("floors the face value like the receipt does", () => {
+    // 7 at 25 % is 8.75: the receipt is worth 8.
+    expect(installmentSchedule(7n, { ...terms, installments: 1 }, SETTLED)).toEqual([
+      { at: SETTLED, credits: 8n, cumulative: 8n },
+    ]);
+  });
+
+  it("rejects terms the campaign validator would not open", () => {
+    expect(() => installmentSchedule(-1n, terms, SETTLED)).toThrow(RangeError);
+    expect(() => installmentSchedule(1n, { ...terms, bonusBps: -1n }, SETTLED)).toThrow(RangeError);
+    expect(() => installmentSchedule(1n, { ...terms, installments: 0 }, SETTLED)).toThrow(RangeError);
+    expect(() => installmentSchedule(1n, { ...terms, installments: 1.5 }, SETTLED)).toThrow(RangeError);
+    expect(() => installmentSchedule(1n, { ...terms, intervalMs: 0 }, SETTLED)).toThrow(RangeError);
+    expect(() => installmentSchedule(1n, { ...terms, firstDelayMs: -1 }, SETTLED)).toThrow(RangeError);
+  });
+
+  it("adds up to the face value, with no delivery below zero", () => {
+    const next = random(6);
+    for (let i = 0; i < 500; i++) {
+      const principal = next(10n ** 12n);
+      const bonus = next(5_001n);
+      const schedule = installmentSchedule(principal, {
+        bonusBps: bonus, installments: Number(next(12n)) + 1, intervalMs: 1000, firstDelayMs: 0,
+      }, SETTLED);
+      const total = schedule.reduce((sum, { credits }) => sum + credits, 0n);
+      expect(total).toBe((principal * (10_000n + bonus)) / 10_000n);
+      expect(schedule.every(({ credits }) => credits >= 0n)).toBe(true);
+    }
+  });
+
+  it("unlocks what the validator lets a delivery claim at any moment", () => {
+    // The Deliver rule of on-chain/lib/campaign/rules.ak, for a transaction
+    // whose validity starts at `lower`.
+    function claimedOnChain(
+      principal: bigint, t: typeof terms, settledAt: bigint, lower: bigint,
+    ): bigint | null {
+      const firstAt = settledAt + BigInt(t.firstDelayMs);
+      if (lower < firstAt) return null;
+      const face = (principal * (10_000n + t.bonusBps)) / 10_000n;
+      const elapsed = 1n + (lower - firstAt) / BigInt(t.intervalMs);
+      const installments = elapsed < BigInt(t.installments) ? elapsed : BigInt(t.installments);
+      return (face * installments) / BigInt(t.installments);
+    }
+
+    const next = random(7);
+    for (let i = 0; i < 500; i++) {
+      const principal = next(10n ** 12n);
+      const t = {
+        bonusBps: next(5_001n), installments: Number(next(12n)) + 1,
+        intervalMs: Number(next(10n ** 9n)) + 1, firstDelayMs: Number(next(10n ** 9n)),
+      };
+      const span = t.firstDelayMs + (t.installments + 1) * t.intervalMs;
+      const lower = SETTLED + Number(next(BigInt(span)));
+      const unlocked = installmentSchedule(principal, t, SETTLED).filter(({ at }) => at <= lower);
+      expect(unlocked.at(-1)?.cumulative ?? null).toBe(
+        claimedOnChain(principal, t, BigInt(SETTLED), BigInt(lower)),
+      );
+    }
   });
 });
 

@@ -54,6 +54,62 @@ export function paymentStep(rate: Rate): bigint {
   return rate.den / gcd(rate.num, rate.den);
 }
 
+/** The terms of a campaign that decide how a receipt's credits are delivered. */
+export type InstallmentTerms = {
+  bonusBps: bigint;
+  installments: number;
+  intervalMs: number;
+  firstDelayMs: number;
+};
+
+/** One delivery of a receipt's credits. */
+export type Installment = {
+  /** When it unlocks, in POSIX milliseconds. */
+  at: number;
+  /** The credits it adds. */
+  credits: bigint;
+  /** The credits unlocked once it has, this delivery included. */
+  cumulative: bigint;
+};
+
+/**
+ * Every delivery of a receipt, in order, with the arithmetic the validator
+ * checks. The face value is `floor(principal · (10000 + bonusBps) / 10000)`.
+ * Delivery `k` of `n` unlocks at `from + firstDelayMs + (k − 1) · intervalMs`
+ * and brings the total to `floor(face · k / n)`, so the last one absorbs the
+ * rounding. `from` is the settlement time. Before settlement pass the
+ * deadline: settlement cannot come earlier, so the dates are the earliest
+ * possible ones.
+ */
+export function installmentSchedule(
+  principal: bigint,
+  terms: InstallmentTerms,
+  from: number,
+): Installment[] {
+  requireNonNegative("principal", principal);
+  requireNonNegative("bonusBps", terms.bonusBps);
+  const { installments, intervalMs, firstDelayMs } = terms;
+  if (!Number.isSafeInteger(installments) || installments < 1) {
+    throw new RangeError(`installments must be a positive integer (got ${installments})`);
+  }
+  if (!(intervalMs > 0) || !(firstDelayMs >= 0)) {
+    throw new RangeError(`interval must be positive and first delay non-negative (got ${intervalMs}, ${firstDelayMs})`);
+  }
+  const face = creditsFor(principal, { num: BPS + terms.bonusBps, den: BPS });
+  const schedule: Installment[] = [];
+  let delivered = 0n;
+  for (let k = 1; k <= installments; k++) {
+    const cumulative = (face * BigInt(k)) / BigInt(installments);
+    schedule.push({
+      at: from + firstDelayMs + (k - 1) * intervalMs,
+      credits: cumulative - delivered,
+      cumulative,
+    });
+    delivered = cumulative;
+  }
+  return schedule;
+}
+
 /** The protocol fee taken once at settlement: `floor(raised · feeBps / 10000)`. */
 export function protocolFee(raised: bigint, feeBps: bigint): bigint {
   requireNonNegative("raised", raised);
