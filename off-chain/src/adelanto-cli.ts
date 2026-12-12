@@ -3,7 +3,7 @@ import { join } from "node:path";
 
 import { type BuiltTx, MeshWallet, type TxInput } from "@meshsdk/core";
 
-import { creditSchedule } from "./adelanto-data.js";
+import { creditFaceValue } from "./adelanto-data.js";
 import {
   type AdelantoConnection, AdelantoCampaign, type AdelantoDeployment, formatOutputRef,
   launchAdelantoSettings, type OpeningTerms, paymentKey, prepareAdelantoCampaign,
@@ -22,12 +22,12 @@ const help = `Adelanto on Cardano (amounts in lovelace or credit units)
   wallet <platform|merchant|buyer> [ada]   Read a role address, optionally top it up on Yaci
   settings-init <settings.json> <fee-bps> <max-bonus-bps> [upgrade-delay-ms]
   prepare <settings.json> <campaign.json> [upgrade-delay-ms]
-  open <campaign.json> <ISO-deadline> <target> <bonus-bps> <installments> <interval-sec> <first-delay-sec> [cap|-] [reserve]
+  open <campaign.json> <ISO-deadline> <target> <bonus-bps> <vesting-duration-sec> <vesting-delay-sec> [cap|-] [reserve]
   show <campaign.json> [payment-address]
   contribute <campaign.json> <principal>
   settle <campaign.json>
   cancel <campaign.json>
-  deliver <campaign.json> <txhash#index>
+  claim <campaign.json> <txhash#index>
   redeem <campaign.json> <credits>
   transfer <campaign.json> <address> <credits>
   list <campaign.json> <credits> <price>
@@ -100,9 +100,9 @@ async function submit(
   await waitForTx(provider, built.txHash);
 }
 
-async function show(campaign: AdelantoCampaign, provider: ChainProvider, walletAddress?: string) {
-  const [state, receipts, offers, at] = await Promise.all([
-    campaign.readState(), campaign.readReceipts(), campaign.readOffers(), chainTime(provider),
+async function show(campaign: AdelantoCampaign, walletAddress?: string) {
+  const [state, receipts, vestings, offers] = await Promise.all([
+    campaign.readState(), campaign.readReceipts(), campaign.readVestings(), campaign.readOffers(),
   ]);
   const buyer = walletAddress ? paymentKey(walletAddress) : undefined;
   print({
@@ -113,8 +113,15 @@ async function show(campaign: AdelantoCampaign, provider: ChainProvider, walletA
     receipts: receipts.filter(({ datum }) => buyer === undefined || datum.buyer === buyer).map(({ datum, utxo }) => ({
       ref: formatOutputRef(utxo.input),
       ...datum,
-      schedule: state ? creditSchedule(state.datum, datum, at) : null,
+      face: state ? creditFaceValue(datum.principal, state.datum.terms.bonusBps) : null,
     })),
+    vestings: vestings.filter(({ datum }) => buyer === undefined || datum.beneficiary.hash === buyer).map(
+      ({ datum, utxo, remaining, claimable }) => ({
+        ref: formatOutputRef(utxo.input), buyer: datum.beneficiary.hash,
+        startTime: datum.startTime, endTime: datum.endTime,
+        total: datum.vesting[0].total, remaining, claimable,
+      }),
+    ),
     offers: offers.map(({ datum, utxo }) => ({
       ref: formatOutputRef(utxo.input), ...datum,
       credits: utxo.output.amount.find((asset) => asset.unit === campaign.creditUnit)?.quantity,
@@ -221,7 +228,7 @@ async function demo(connection: AdelantoConnection, provider: ChainProvider, mod
   const settings = await demoSettingsFor(connection, provider, platform);
   const { campaign, deadline } = await openDemoCampaign(connection, provider, settings, platform, merchant, (now) => ({
     target: 100_000_000n, cap: null, bonusBps: 2500n,
-    deadline: now + 30_000, installments: 2, intervalMs: 15_000, firstDelayMs: 0,
+    deadline: now + 30_000, vestingDurationMs: 30_000, vestingDelayMs: 0,
   }));
   const buyerAddress = await buyer.getChangeAddress();
   await submit(provider, "Contribution", await campaign.contribute(buyer, 20_000_000n));
@@ -231,11 +238,12 @@ async function demo(connection: AdelantoConnection, provider: ChainProvider, mod
     console.log("Waiting for the on-chain deadline to settle below target.");
     await waitUntil(provider, deadline);
     await submit(provider, "Settlement", await campaign.settle(platform));
-    const [receipt] = await campaign.readReceipts();
-    await submit(provider, "Credit delivery", await campaign.deliver(platform, receipt.utxo.input));
+    const [vesting] = await campaign.readVestings();
+    await waitUntil(provider, vesting.datum.startTime + 15_000);
+    await submit(provider, "Vested credits claimed", await campaign.claim(buyer, vesting.utxo.input));
     await submit(provider, "Credit redemption", await campaign.redeem(buyer, 5_000_000n), [buyer, merchant]);
   }
-  await show(campaign, provider, buyerAddress);
+  await show(campaign, buyerAddress);
 }
 
 async function run(command: string | undefined, args: string[]) {
@@ -297,26 +305,25 @@ async function run(command: string | undefined, args: string[]) {
         deadline: Date.parse(present(args[1], "ISO deadline")),
         target: integer(args[2], "target"),
         bonusBps: integer(args[3], "bonus bps"),
-        installments: number(args[4], "installments"),
-        intervalMs: number(args[5], "interval", 1000),
-        firstDelayMs: number(args[6], "first delay", 1000),
-        cap: args[7] && args[7] !== "-" ? integer(args[7], "cap") : null,
-        reserve: args[8] ? integer(args[8], "reserve") : reserve,
+        vestingDurationMs: number(args[4], "vesting duration", 1000),
+        vestingDelayMs: number(args[5], "vesting delay", 1000),
+        cap: args[6] && args[6] !== "-" ? integer(args[6], "cap") : null,
+        reserve: args[7] ? integer(args[7], "reserve") : reserve,
       };
       const built = await campaign.open(merchant, terms);
       print({ approval: { txHash: built.txHash, terms, requiredKeys: built.signers.keyHashes } });
       return submit(provider, "Campaign approved and opened", built, [merchant, platform]);
     }
     case "show":
-      return show(campaign, provider, args[1]);
+      return show(campaign, args[1]);
     case "contribute":
       return submit(provider, "Contribution", await campaign.contribute(await wallet("buyer"), integer(args[1], "principal")));
     case "settle":
       return submit(provider, "Settlement", await campaign.settle(await wallet("platform")));
     case "cancel":
       return submit(provider, "Cancellation", await campaign.cancel(await wallet("platform")));
-    case "deliver":
-      return submit(provider, "Delivery", await campaign.deliver(await wallet("platform"), parseRef(args[1])));
+    case "claim":
+      return submit(provider, "Vested credits claimed", await campaign.claim(await wallet("buyer"), parseRef(args[1])));
     case "redeem": {
       const [buyer, merchant] = await Promise.all([wallet("buyer"), wallet("merchant")]);
       return submit(provider, "Redemption", await campaign.redeem(buyer, integer(args[1], "credits")), [buyer, merchant]);

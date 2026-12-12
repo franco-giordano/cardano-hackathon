@@ -13,4 +13,4 @@ export * from "./adelanto.js";
 export type {
   CampaignOffer, CampaignReceipt, CampaignSettings, CampaignState, CampaignStatus, CampaignTerms,
 } from "./adelanto-data.js";
-export { creditSchedule, maxCampaignReceipts } from "./adelanto-data.js";
+export { maxCampaignReceipts } from "./adelanto-data.js";

@@ -1,6 +1,7 @@
 import {
-  delegateInvocationParts, launchParts, outputRefToData, registryToData,
-  settingsScript, settingsScriptAddress, slotStart,
+  claimParts, delegateInvocationParts, launchParts, outputRefToData, registryToData,
+  settingsScript, settingsScriptAddress, slotStart, vestedQuantity, type VestingDatum,
+  vestingDatumToData, vestingScriptAddress,
 } from "@contracts-library/meshjs";
 import {
   applyParamsToScript, type BuiltTx, certificate, type Data, deserializeAddress, guard, type IFetcher,
@@ -11,7 +12,7 @@ import {
 
 import {
   type CampaignOffer, type CampaignReceipt, type CampaignSettings, type CampaignState,
-  type CampaignTerms, creditSchedule, creditToken, decodeCampaignSettings, decodeOffer,
+  type CampaignTerms, creditFaceValue, creditToken, decodeCampaignSettings, decodeCreditVesting, decodeOffer,
   decodeReceipt, decodeState, maxCampaignReceipts, offerData, paymentTag, receiptData,
   receiptToken, settingsData, spendAction, stateData, stateToken,
 } from "./adelanto-data.js";
@@ -33,6 +34,7 @@ export type AdelantoDeployment = {
 
 export type OpeningTerms = Omit<CampaignTerms, "merchant" | "treasury" | "feeBps">;
 type ChainOutput<T> = { utxo: UTxO; datum: T };
+type CreditVesting = ChainOutput<VestingDatum> & { remaining: bigint; claimable: bigint };
 const validityMs = 180_000;
 const settingsDeposit = 3_000_000n;
 
@@ -212,6 +214,28 @@ export class AdelantoCampaign {
     return utxos.map((utxo) => ({ utxo, datum: decodeReceipt(utxo) }));
   }
 
+  async readVestings(at?: number): Promise<CreditVesting[]> {
+    const address = vestingScriptAddress(this.networkId);
+    const [utxos, now] = await Promise.all([
+      this.provider.fetchAddressUTxOs(address, this.creditUnit), at ?? this.now(),
+    ]);
+    const vestings: CreditVesting[] = [];
+    for (const utxo of utxos) {
+      const remaining = lovelace(utxo, this.creditUnit);
+      if (utxo.output.address !== address || utxo.output.amount.length !== 2 || remaining <= 0n) continue;
+      try {
+        const datum = decodeCreditVesting(utxo, this.policyId);
+        const { total } = datum.vesting[0];
+        if (remaining > total) continue;
+        const available = remaining - (total - vestedQuantity(total, datum.startTime, datum.endTime, now));
+        vestings.push({ utxo, datum, remaining, claimable: available > 0n ? available : 0n });
+      } catch {
+        // The shared vesting address can contain unrelated outputs.
+      }
+    }
+    return vestings;
+  }
+
   async readOffers(): Promise<ChainOutput<CampaignOffer>[]> {
     const utxos = await this.provider.fetchAddressUTxOs(this.address, this.creditUnit);
     const offers: ChainOutput<CampaignOffer>[] = [];
@@ -245,9 +269,9 @@ export class AdelantoCampaign {
     if (
       settings.paused || terms.target <= 0n || (terms.cap !== null && terms.cap <= 0n) ||
       !Number.isSafeInteger(terms.deadline) || terms.deadline <= now ||
-      !Number.isSafeInteger(terms.installments) || terms.installments <= 0 ||
-      !Number.isSafeInteger(terms.intervalMs) || terms.intervalMs <= 0 ||
-      !Number.isSafeInteger(terms.firstDelayMs) || terms.firstDelayMs < 0 ||
+      !Number.isSafeInteger(terms.vestingDelayMs) || terms.vestingDelayMs < 0 ||
+      !Number.isSafeInteger(terms.vestingDurationMs) || terms.vestingDurationMs <= 0 ||
+      !Number.isSafeInteger(terms.deadline + terms.vestingDelayMs + terms.vestingDurationMs + 1) ||
       terms.reserve <= 0n || terms.bonusBps < 0n || terms.bonusBps > settings.maxBonusBps
     ) throw new Error("Campaign terms do not satisfy the current Settings or opening rules");
 
@@ -285,23 +309,56 @@ export class AdelantoCampaign {
       referenceInput({ utxo: settings }),
       validity({ from: now, until: Math.min(datum.terms.deadline, now + validityMs) }),
       this.mint(mConStr1([]), { [receiptToken]: 1n }),
-      this.receiptOutput({ buyer, principal, claimed: 0n }, datum.terms.reserve),
+      this.receiptOutput({ buyer, principal }, datum.terms.reserve),
       this.stateOutput({ ...datum, raised, escrow: datum.escrow + principal, receipts: datum.receipts + 1 }),
     ]);
   }
 
   async settle(wallet: TxWallet): Promise<BuiltTx> {
-    const [{ datum, utxo }, now] = await Promise.all([this.current(), this.now()]);
+    const [{ datum, utxo }, receipts, now] = await Promise.all([
+      this.current(), this.readReceipts(), this.now(),
+    ]);
     if (datum.status.kind !== "fundraising" || now < datum.terms.deadline) {
       throw new Error("Settlement requires a fundraising campaign at or after its deadline");
     }
+    if (
+      receipts.length !== datum.receipts ||
+      receipts.reduce((sum, { datum: receipt }) => sum + receipt.principal, 0n) !== datum.escrow
+    ) throw new Error("Settlement requires all current receipts. Retry after the indexer catches up");
     const { terms, escrow } = datum;
+    const startTime = now + terms.vestingDelayMs;
+    const endTime = startTime + terms.vestingDurationMs;
+    const recoveryTime = endTime + 1;
+    if (!Number.isSafeInteger(recoveryTime)) throw new Error("Vesting schedule is out of range");
+    const entries = receipts.map((receipt) => ({
+      ...receipt, face: creditFaceValue(receipt.datum.principal, terms.bonusBps),
+    }));
+    const total = entries.reduce((sum, { face }) => sum + face, 0n);
+    const { params } = await this.builder.chain();
+    const address = vestingScriptAddress(this.networkId);
+    const locks = entries.map(({ utxo: receipt, datum: { buyer }, face }) => {
+      const key = { kind: "key" as const, hash: buyer };
+      const vesting: VestingDatum = {
+        beneficiary: key, locker: key, startTime, endTime, recoveryTime,
+        vesting: [{ policyId: this.policyId, assetName: creditToken, total: face }],
+      };
+      const value = { lovelace: lovelace(receipt), [this.creditUnit]: face };
+      const lock = { address, value, datum: { type: "inline" as const, data: vestingDatumToData(vesting) } };
+      const part = output(lock);
+      const minimum = minCoin(part, params);
+      return [
+        this.spend(receipt, spendAction.useReceipt(utxo.input)),
+        minimum > value.lovelace ? output({ ...lock, value: { ...value, lovelace: minimum } }) : part,
+      ];
+    });
     return this.build(wallet, [
       this.spend(utxo, spendAction.settle),
       validity({ from: now, until: now + validityMs }),
       await this.payAda(utxo, "commission", terms.treasury, protocolFee(escrow, terms.feeBps)),
       await this.payAda(utxo, "merchantProceeds", terms.payout, merchantPayout(escrow, terms.feeBps)),
-      this.stateOutput({ ...datum, status: { kind: "settled", at: now }, escrow: 0n }),
+      locks,
+      receipts.length ? this.mint(mConStr1([]), { [creditToken]: total, [receiptToken]: -BigInt(receipts.length) }) : [],
+      this.stateOutput({ ...datum, status: { kind: "settled", at: now }, escrow: 0n, receipts: 0 }),
     ]);
   }
 
@@ -333,27 +390,19 @@ export class AdelantoCampaign {
     ]);
   }
 
-  async deliver(wallet: TxWallet, ref: TxInput): Promise<BuiltTx> {
-    const [{ datum, utxo }, receipts, now] = await Promise.all([this.current(), this.readReceipts(), this.now()]);
-    const receipt = receipts.find((row) => sameRef(row.utxo.input, ref));
-    if (!receipt || datum.status.kind !== "settled") throw new Error("Delivery requires a live receipt on a settled campaign");
-    const { face, claimable } = creditSchedule(datum, receipt.datum, now);
-    if (claimable <= 0n) throw new Error("The receipt has no unlocked and undelivered credits");
-    const claimed = receipt.datum.claimed + claimable;
-    const deposit = lovelace(receipt.utxo);
-    const buyerAddress = this.creditAddress(receipt.datum.buyer);
-    const complete = claimed === face;
-    return this.build(wallet, [
-      this.spend(utxo, spendAction.deliver(ref)),
-      this.spend(receipt.utxo, spendAction.useReceipt(utxo.input)),
-      validity({ from: now, until: now + validityMs }),
-      this.mint(mConStr1([]), { [creditToken]: claimable, ...(complete ? { [receiptToken]: -1n } : {}) }),
-      await this.tagged(receipt.utxo, "creditDelivery", buyerAddress, { [this.creditUnit]: claimable }),
-      complete
-        ? await this.payAda(receipt.utxo, "receiptDeposit", buyerAddress, deposit)
-        : this.receiptOutput({ ...receipt.datum, claimed }, deposit),
-      this.stateOutput({ ...datum, receipts: datum.receipts - Number(complete) }),
-    ]);
+  async claim(wallet: TxWallet, ref: TxInput): Promise<BuiltTx> {
+    const [now, payer] = await Promise.all([this.now(), this.builder.readPayer(wallet)]);
+    const lock = (await this.readVestings(now)).find(({ utxo }) => sameRef(utxo.input, ref));
+    if (!lock) throw new Error(`Live vesting output ${formatOutputRef(ref)} not found. Run show for its current reference`);
+    const { utxo, datum, claimable } = lock;
+    if (datum.beneficiary.hash !== paymentKey(payer.changeAddress)) {
+      throw new Error("Claiming requires the beneficiary wallet");
+    }
+    if (claimable <= 0n) throw new Error("The vesting output has no credits available to claim");
+    return this.builder.build(
+      claimParts({ vestingUtxo: utxo, datum, validFrom: now, minUtxoLovelace: lovelace(utxo) }),
+      { payer: wallet },
+    );
   }
 
   async redeem(holderWallet: TxWallet, amount: bigint): Promise<BuiltTx> {
@@ -426,8 +475,8 @@ export class AdelantoCampaign {
     ]);
   }
 
-  // The validator delivers to the enterprise address for the buyer's payment
-  // key. MeshWallet's default UTxO view only includes its base address.
+  // Marketplace outputs use the holder's enterprise address. MeshWallet's
+  // default UTxO view only includes its base address.
   private async creditInputs(payer: PayerSnapshot, amount: bigint) {
     const known = payer.utxos.map(toMeshUtxo);
     const holder = paymentKey(payer.changeAddress);

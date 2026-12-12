@@ -118,8 +118,8 @@ not spend the listing.
 
 Campaign state updates serialize contributions, settlement, cancellation,
 and redemptions. Vesting claims spend the individual locks without consuming
-campaign state. The [MeshJS CLI](../off-chain/README.md) and web app still need
-client support for the linear-vesting settlement and claim transactions.
+campaign state. The [MeshJS CLI](../off-chain/README.md) can build and submit
+linear-vesting settlement and claim transactions. Web support is pending.
 
 ## Flujo web
 
