@@ -31,8 +31,19 @@ dev: _install
 # Open the campaigns of seed/campaigns.json on a running Yaci devnet. Run it
 # again after editing the file: campaigns already open are kept, and only what
 # the web shows about each shop is refreshed.
-seed:
+seed: _install
     @just -f ../off-chain/Justfile adelanto demo web ../frontend/seed/campaigns.json ../frontend/.adelanto/devnet
+
+    @npm run --silent storage -- seed-devnet
+
+seed-preprod dry_run="": _install
+    @npm run --silent storage -- seed-preprod {{ if dry_run == "" { "" } else { quote(dry_run) } }}
+
+import-campaign id dry_run="": _install
+    @npm run --silent storage -- import-campaign {{ quote(id) }} {{ if dry_run == "" { "" } else { quote(dry_run) } }}
+
+cleanup-drafts: _install
+    @npm run --silent storage -- cleanup
 
 clean:
     @rm -rf node_modules .next
