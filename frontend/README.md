@@ -44,9 +44,31 @@ podés publicar una campaña desde **Tu comercio**. En el devnet, la plataforma
 de prueba prepara y aprueba esa apertura con una billetera efímera. La
 billetera del comercio firma la misma transacción antes de que se envíe.
 
-Al cerrar el plazo, **Liquidar campaña** libera lo recaudado al comercio.
-**Mis créditos** muestra qué entregas podés emitir desde cada recibo. Una vez
-emitidos los créditos, el cliente firma el canje y comparte su QR o enlace
+Con la billetera conectada, la página de la campaña muestra en **Tu aporte**
+cuánto pusiste, un gráfico de los créditos que vas a tener habilitados al
+final de cada día y a qué ritmo llegan. Si aportaste más de una vez, todo se
+suma. Las fechas son estimadas hasta que la campaña se liquida.
+
+Los créditos se habilitan de a poco, con vesting lineal: nada al liquidarse
+la campaña, todo al final del plazo y una línea recta entre los dos. Al crear
+una campaña, el comercio elige durante cuántas semanas. En el seed, cada
+campaña lo indica en `vestingDurationSeconds` y `vestingDelaySeconds`. Cuatro
+duran 8 o 24 semanas. **Café Lo de Marta** y **Heladería Don Tito** habilitan
+todo en segundos, para probar el retiro sin esperar: en ellas el gráfico sube
+en un solo día. Esta versión de los contratos cambia el formato de las
+campañas. Las que abriste con la anterior no aparecen en la web: empezá con
+un devnet nuevo y corré `seed` otra vez.
+
+Al cerrar el plazo, **Liquidar campaña** libera lo recaudado al comercio y
+deja los créditos de cada aporte bloqueados en el contrato de vesting. La
+campaña pasa entonces a **Cerradas**, en **Explorar** y en **Tu comercio**,
+junto con las canceladas.
+**Mis créditos** resume cada campaña en pocas líneas: cuánto aportaste en
+total, cuánto falta retirar y cuánto podés retirar ya. **Retirar** lleva a tu
+billetera lo habilitado hasta ese momento y la firma quien aportó. Si
+aportaste más de una vez, pide una firma por cada aporte, porque cada uno
+tiene su propia salida de vesting. Con
+los créditos en la billetera, el cliente firma el canje y comparte su QR o enlace
 con el comercio para la segunda firma. El enlace dura hasta el vencimiento
 de la transacción. La cancelación y el reembolso atómico requieren a la
 plataforma y se ejecutan desde la [CLI](../off-chain/README.md).

@@ -3,8 +3,8 @@
 Adelanto lets a merchant raise money by pre-selling credits for future
 purchases at that merchant. The fundraising target is informational. The
 merchant receives one payment at settlement, and customers can claim credits
-as they vest linearly. This spec describes the Aiken validator and the intended
-web flow.
+as they vest linearly. This spec describes the Aiken validator and its web
+flow.
 
 ## Actors and terms
 
@@ -119,7 +119,8 @@ not spend the listing.
 Campaign state updates serialize contributions, settlement, cancellation,
 and redemptions. Vesting claims spend the individual locks without consuming
 campaign state. The [MeshJS CLI](../off-chain/README.md) can build and submit
-linear-vesting settlement and claim transactions. Web support is pending.
+linear-vesting settlement and claim transactions. The web app prepares the
+same transactions for a CIP-30 wallet to sign.
 
 ## Flujo web
 
@@ -129,10 +130,39 @@ se guardan fuera de la cadena. El formulario de aporte muestra ADA y usa las
 condiciones que figuran en el estado on-chain. El titular firma en su billetera
 CIP-30. El recibo aparece en Mis créditos después de la confirmación.
 
-En el flujo previsto, una campaña puede liquidarse desde la web al vencer su
-plazo. En Mis créditos, el titular ve cuánto puede retirar y firma para llevar
-ese saldo a su billetera. Puede solicitar el canje de los créditos retirados.
-El canje se envía cuando el titular y el comercio han firmado la
+Explorar separa las campañas abiertas de las cerradas. Una campaña sigue
+abierta hasta que se liquida o se cancela, aunque haya vencido su plazo. Las
+cerradas se ordenan de la más reciente a la más antigua: por el momento de la
+liquidación o, si se canceló, por su plazo, porque la cancelación no registra
+fecha.
+
+La web calcula cuántos créditos lleva habilitados un aporte con la misma
+cuenta que valida el contrato de vesting
+(`floor(total × (ahora − inicio) / (fin − inicio))`), y siempre lo dice por
+día: cuánto vas a tener al final de cada día. En la página de la campaña, los
+aportes de una misma billetera se suman en un solo gráfico, con el ritmo en
+una frase ("unos 2 créditos por día, del 12/12 al 5/2"). Mis créditos resume
+cada campaña con los totales de todos los aportes de la billetera.
+
+Las campañas que abre la web piden una duración en semanas y se abren con esa
+duración de vesting y sin demora inicial. Antes de la liquidación las fechas
+son estimadas y se cuentan desde el plazo, que es el momento más temprano en
+que la campaña puede liquidarse. Después son exactas: el inicio y el fin que
+la liquidación escribió en cada salida de vesting.
+
+Mientras la campaña recauda, la web lee los aportes de la billetera en sus
+recibos. Después de la liquidación los lee en las salidas de vesting que la
+tienen como beneficiaria. Esas salidas guardan los créditos y no el monto
+aportado, que la web recupera con `ceil(créditos × 10.000 / (10.000 +
+bonus_bps))`. La cuenta es exacta porque el extra nunca es negativo. La
+salida sale de la cadena cuando se retiró todo, así que la web deja de
+mostrar ese aporte.
+
+Una campaña puede liquidarse desde la web al vencer su plazo. En Mis
+créditos, el titular ve cuánto puede retirar y firma para llevar ese saldo a
+su billetera. Retirar lo habilitado de varios aportes requiere una
+transacción y una firma por aporte. Puede solicitar el canje de los créditos
+retirados. El canje se envía cuando el titular y el comercio han firmado la
 misma transacción. La plataforma sigue controlando la cancelación y los
 reembolsos mediante las reglas descritas arriba.
 

@@ -54,6 +54,36 @@ export function paymentStep(rate: Rate): bigint {
   return rate.den / gcd(rate.num, rate.den);
 }
 
+/**
+ * The payment that minted `credits`: `ceil(credits · den / num)`, the inverse
+ * of `creditsFor`. It is exact for a rate of one credit or more per unit paid,
+ * where no two payments mint the same credits. A settled campaign keeps only
+ * the credits of each contribution, so this is how to read back its principal.
+ * Below one credit per unit it gives the smallest payment that mints them.
+ */
+export function paymentFor(credits: bigint, rate: Rate): bigint {
+  requireNonNegative("credits", credits);
+  requireRate(rate);
+  return (credits * rate.den + rate.num - 1n) / rate.num;
+}
+
+/**
+ * Quantity of `total` a linear schedule has vested by `at`, with times in
+ * POSIX milliseconds: `floor(total · (at − start) / (end − start))`, nothing
+ * up to `start` and all of it from `end` on. It mirrors `vestedQuantity` of
+ * `@contracts-library/meshjs`, and so `vested_quantity` of the Linear Vesting
+ * validator that holds a settled campaign's credits.
+ */
+export function linearVested(total: bigint, start: number, end: number, at: number): bigint {
+  requireNonNegative("total", total);
+  if (!Number.isSafeInteger(start) || !Number.isSafeInteger(end) || start >= end) {
+    throw new RangeError(`a linear schedule must end after it starts (got ${start} to ${end})`);
+  }
+  if (at <= start) return 0n;
+  if (at >= end) return total;
+  return (total * BigInt(Math.floor(at - start))) / BigInt(end - start);
+}
+
 /** The protocol fee taken once at settlement: `floor(raised · feeBps / 10000)`. */
 export function protocolFee(raised: bigint, feeBps: bigint): bigint {
   requireNonNegative("raised", raised);

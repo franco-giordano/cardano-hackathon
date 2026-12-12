@@ -4,7 +4,7 @@ import Link from "next/link";
 import { useState } from "react";
 import { creditsFor, merchantPayout, protocolFee } from "cardano-hackathon-off-chain/math";
 
-import { COMISION_BPS, describirEntregas } from "@/lib/campanas";
+import { COMISION_BPS } from "@/lib/campanas";
 import { leerMonto, miles, porcentaje } from "@/lib/formato";
 import { adaEntera, mostrarAda, mostrarCreditos } from "@/lib/adelanto-live";
 import {
@@ -24,8 +24,7 @@ import { Icono } from "./icono";
 
 const DIAS = [15, 30, 45];
 const EXTRAS = [10, 15, 20, 25, 30];
-const CADA_SEMANAS = [1, 2, 4];
-const ENTREGAS = [4, 8, 12];
+const SEMANAS = [4, 8, 12];
 const EJEMPLO = 10_000_000n;
 
 const campo =
@@ -125,8 +124,7 @@ export function FormularioCampana({
   const [meta, setMeta] = useState(100n);
   const [dias, setDias] = useState(30);
   const [extra, setExtra] = useState(Math.max(25, minimo));
-  const [cadaSemanas, setCadaSemanas] = useState(1);
-  const [cantidad, setCantidad] = useState(8);
+  const [semanas, setSemanas] = useState(8);
 
   const apertura = useTransaccion();
   const { red } = useBilletera();
@@ -154,7 +152,7 @@ export function FormularioCampana({
     setError(problema);
     if (!problema) void apertura.publicar({
       comercio, barrio, proposito, amount: objetivo.toString(), bonus: String(extra * 100),
-      days: String(dias), installments: String(cantidad), weeks: String(cadaSemanas),
+      days: String(dias), weeks: String(semanas),
     });
   }
 
@@ -254,22 +252,16 @@ export function FormularioCampana({
 
       <Paso numero={4} titulo="Cómo lo reciben">
         <Opciones
-          nombre="En cuántas entregas"
-          opciones={ENTREGAS}
-          elegida={cantidad}
-          elegir={setCantidad}
-          mostrar={(n) => `${n}`}
-        />
-        <Opciones
-          nombre="Cada cuánto"
-          opciones={CADA_SEMANAS}
-          elegida={cadaSemanas}
-          elegir={setCadaSemanas}
-          mostrar={(s) => (s === 1 ? "1 semana" : `${s} semanas`)}
+          nombre="Durante cuántas semanas"
+          opciones={SEMANAS}
+          elegida={semanas}
+          elegir={setSemanas}
+          mostrar={(s) => `${s}`}
         />
         <p className="font-body-sm text-body-sm text-on-surface-variant">
-          Los créditos les llegan a tus clientes de a poco. Así vuelven seguido y
-          no te los canjean todos juntos.
+          Los créditos les llegan a tus clientes de a poco, un poco cada día
+          desde que se liquida la campaña. Así vuelven seguido y no te los
+          canjean todos juntos.
         </p>
       </Paso>
 
@@ -282,8 +274,8 @@ export function FormularioCampana({
           {mostrarCreditos(creditosEjemplo)} en créditos
         </span>
         <span className="font-body-sm text-body-sm tabular-nums">
-          en {describirEntregas({ cantidad, cadaSemanas })}: unos{" "}
-          {mostrarCreditos(creditosEjemplo / BigInt(cantidad))} cada vez
+          de a poco durante {semanas} semanas: unos{" "}
+          {mostrarCreditos(creditosEjemplo / BigInt(semanas * 7), 2)} por día
         </span>
         <div className="flex flex-col gap-space-xs border-t border-on-secondary-fixed pt-space-sm font-body-sm text-body-sm tabular-nums">
           <span>

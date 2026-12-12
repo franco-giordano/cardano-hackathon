@@ -2,13 +2,17 @@ import { describe, expect, it } from "vitest";
 
 import {
   bonusBps,
+  BPS,
   creditsFor,
   failedRefund,
+  linearVested,
+  paymentFor,
   paymentStep,
   protocolFee,
   type Rate,
   merchantPayout,
 } from "./math.js";
+import { vestedQuantity } from "@contracts-library/meshjs";
 
 // Offline: the campaign arithmetic is pure. The worked example is Marta's café
 // from the design (goal 2,000, 25 % bonus, 4 % fee), in whole units.
@@ -64,6 +68,72 @@ describe("bonus", () => {
   it("is zero at par and negative below it", () => {
     expect(bonusBps({ num: 1n, den: 1n })).toBe(0n);
     expect(bonusBps({ num: 9n, den: 10n })).toBeLessThan(0n);
+  });
+});
+
+describe("linear vesting", () => {
+  const START = 1_800_000_000_000;
+  const DAY = 86_400_000;
+  const END = START + 56 * DAY;
+
+  it("vests nothing at the start, half at the middle and all at the end", () => {
+    expect(linearVested(50_000_000n, START, END, START)).toBe(0n);
+    expect(linearVested(50_000_000n, START, END, START + 28 * DAY)).toBe(25_000_000n);
+    expect(linearVested(50_000_000n, START, END, END)).toBe(50_000_000n);
+  });
+
+  it("holds at the ends outside the schedule", () => {
+    expect(linearVested(50n, START, END, START - DAY)).toBe(0n);
+    expect(linearVested(50n, START, END, END + DAY)).toBe(50n);
+  });
+
+  it("floors, in favour of the schedule", () => {
+    // A third of the way through 100 credits is 33.33.
+    expect(linearVested(100n, 0, 3, 1)).toBe(33n);
+    expect(linearVested(100n, 0, 3, 2)).toBe(66n);
+  });
+
+  it("rejects a schedule that does not end after it starts, and a negative total", () => {
+    expect(() => linearVested(1n, END, START, START)).toThrow(RangeError);
+    expect(() => linearVested(1n, START, START, START)).toThrow(RangeError);
+    expect(() => linearVested(-1n, START, END, START)).toThrow(RangeError);
+  });
+
+  it("matches the Contracts Library at any moment, and never goes back", () => {
+    const next = random(6);
+    for (let i = 0; i < 500; i++) {
+      const total = next(10n ** 12n);
+      const start = START + Number(next(10n ** 9n));
+      const end = start + Number(next(10n ** 10n)) + 1;
+      const at = start - 1000 + Number(next(BigInt(end - start + 2000)));
+      expect(linearVested(total, start, end, at)).toBe(vestedQuantity(total, start, end, at));
+      expect(linearVested(total, start, end, at + 1)).toBeGreaterThanOrEqual(linearVested(total, start, end, at));
+    }
+  });
+});
+
+describe("payment behind some credits", () => {
+  it("reads Lucía's 40 back from her 50 credits", () => {
+    expect(paymentFor(50n, MARTA)).toBe(40n);
+    expect(paymentFor(0n, MARTA)).toBe(0n);
+  });
+
+  it("reads back a payment whose credits were floored", () => {
+    expect(paymentFor(creditsFor(7n, MARTA), MARTA)).toBe(7n); // 8 credits, from 8.75
+  });
+
+  it("is exact for any payment at a bonus of zero or more", () => {
+    const next = random(7);
+    for (let i = 0; i < 500; i++) {
+      const rate = { num: BPS + next(5001n), den: BPS };
+      const payment = next(10n ** 12n);
+      expect(paymentFor(creditsFor(payment, rate), rate)).toBe(payment);
+    }
+  });
+
+  it("rejects negative credits and a non-positive rate", () => {
+    expect(() => paymentFor(-1n, MARTA)).toThrow(RangeError);
+    expect(() => paymentFor(1n, { num: 0n, den: 100n })).toThrow(RangeError);
   });
 });
 

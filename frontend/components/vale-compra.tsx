@@ -1,9 +1,12 @@
 "use client";
 
 import { useState } from "react";
-import { bonusBps, creditsFor, type Rate } from "cardano-hackathon-off-chain/math";
+import { creditsFor } from "cardano-hackathon-off-chain/math";
 
-import { adaEntera, leerUnidades, mostrarAda, mostrarCreditos } from "@/lib/adelanto-live";
+import {
+  adaEntera, describirRitmo, duracion, FECHAS_ESTIMADAS, leerUnidades, mostrarAda, mostrarCreditos,
+  type CampanaEnRed,
+} from "@/lib/adelanto-live";
 import { porcentaje } from "@/lib/formato";
 import { EstadoTransaccion, useTransaccion } from "./adelanto-en-red";
 
@@ -14,22 +17,16 @@ const MONTOS_RAPIDOS = [5n, 10n, 20n];
  * read what you get and how it reaches you. The numbers come from the
  * arithmetic the contract checks.
  */
-export function ValeCompra({
-  id, tasa, cantidad, deposito, actualizar,
-}: {
-  id: string;
-  tasa: Rate;
-  cantidad: number;
-  deposito: string;
-  actualizar: () => void;
-}) {
+export function ValeCompra({ campana, actualizar }: { campana: CampanaEnRed; actualizar: () => void }) {
   const [monto, setMonto] = useState("10");
   const compra = useTransaccion(actualizar);
   const principal = leerUnidades(monto);
-  const creditos = creditsFor(principal, tasa);
+  const extra = BigInt(campana.tasaBps);
+  const creditos = creditsFor(principal, { num: 10_000n + extra, den: 10_000n });
+  const durante = duracion(campana.liberacion);
 
   function comprar() {
-    if (principal > 0n) void compra.iniciar(id, "contribute", { amount: principal.toString() });
+    if (principal > 0n) void compra.iniciar(campana.id, "contribute", { amount: principal.toString() });
   }
 
   return (
@@ -87,15 +84,23 @@ export function ValeCompra({
           {mostrarCreditos(creditos)}
         </span>
         <p className="font-body-sm text-body-sm text-on-secondary-fixed">
-          en créditos para gastar en el local, un {porcentaje(bonusBps(tasa))} % más
+          en créditos para gastar en el local, un {porcentaje(extra)} % más
           por pagar antes
         </p>
-        <p className="font-body-sm text-body-sm text-on-secondary-fixed tabular-nums">
-          Los recibís en {cantidad} {cantidad === 1 ? "entrega" : "entregas"} después de la liquidación.
-        </p>
-        <p className="font-body-sm text-body-sm text-on-secondary-fixed">
-          La compra incluye {mostrarAda(deposito)} de depósito por el recibo, más la comisión de red.
-          Recuperás el depósito al recibir la última entrega o si la plataforma cancela la campaña.
+      </div>
+
+      {/* Outside the live region: a screen reader hears the total on every
+          keystroke, not how it arrives. The campaign is still open, so the
+          schedule counts from its close. */}
+      <div className="flex flex-col gap-space-xs text-on-secondary-fixed">
+        <span className="font-label-lg text-label-lg">
+          {durante ? `Te llegan de a poco, durante ${durante}` : "Te llegan todos el mismo día"}
+        </span>
+        <p className="font-body-sm text-body-sm tabular-nums">{describirRitmo(creditos, campana.liberacion, 2)}</p>
+        <p className="font-body-sm text-body-sm">{FECHAS_ESTIMADAS}</p>
+        <p className="font-body-sm text-body-sm">
+          La compra incluye {mostrarAda(campana.depositoRecibo)} de depósito por el recibo, más la comisión de red.
+          Recuperás el depósito al retirar todos tus créditos o si la plataforma cancela la campaña.
         </p>
       </div>
 

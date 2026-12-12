@@ -3,9 +3,9 @@ import { mkdir, readFile, readdir, rename, writeFile } from "node:fs/promises";
 import { basename, resolve } from "node:path";
 
 import {
-  AdelantoCampaign, type AdelantoDeployment, type BuiltTx, MeshWallet, TxBuilder, chainTime,
-  creditSchedule, formatOutputRef, hasBundledBlueprint, launchAdelantoSettings, maxCampaignReceipts, paymentKey,
-  prepareAdelantoCampaign,
+  AdelantoCampaign, type AdelantoDeployment, BPS, type BuiltTx, MeshWallet, TxBuilder, chainTime,
+  type CampaignTerms, creditsFor, formatOutputRef, hasBundledBlueprint, launchAdelantoSettings,
+  maxCampaignReceipts, paymentFor, paymentKey, prepareAdelantoCampaign,
 } from "cardano-hackathon-off-chain";
 import {
   createProvider, loadConnectionEnv, resolveNetwork, topupOnDevnet, waitForTx,
@@ -13,7 +13,7 @@ import {
 } from "cardano-hackathon-off-chain/node";
 
 import type {
-  CampanaEnRed, EnvioAdelanto, FirmaAdelanto, OperacionAdelanto, RedAdelanto,
+  CampanaEnRed, EnvioAdelanto, FirmaAdelanto, Liberacion, OperacionAdelanto, ReciboEnRed, RedAdelanto,
 } from "./adelanto-live";
 import { buscarCampana, COMISION_BPS } from "./campanas";
 
@@ -122,18 +122,86 @@ function claveDeDireccion(direccion: string, red: RedAdelanto) {
   }
 }
 
+/**
+ * When a campaign's credits vest. The settlement writes these two moments in
+ * every vesting output: its own time plus the delay, and one duration later.
+ * Settlement can only come at or after the deadline, so until it does the
+ * schedule counts from the deadline and gives the earliest dates.
+ */
+function liberacionDe(terms: CampaignTerms, liquidada: number | null): Liberacion {
+  const inicio = (liquidada ?? terms.deadline) + terms.vestingDelayMs;
+  return { inicio, fin: inicio + terms.vestingDurationMs };
+}
+
+/** The terms that vest the credits during `semanas` weeks, starting at the settlement. */
+function terminosDeLiberacion(semanas: number) {
+  return { vestingDurationMs: semanas * 7 * 86_400_000, vestingDelayMs: 0 };
+}
+
+/**
+ * The contributions of one buyer. An open campaign holds them as receipts,
+ * with nothing issued yet. The settlement turns each receipt into a vesting
+ * output with all its credits, which the buyer claims as they vest. A
+ * cancelled campaign refunded its receipts and has none.
+ */
+async function leerRecibos(
+  conexion: Conexion, campaign: AdelantoCampaign, estado: CampanaEnRed["estado"], bonusBps: bigint, titular: string,
+): Promise<ReciboEnRed[]> {
+  const tasa = { num: BPS + bonusBps, den: BPS };
+  if (estado === "fundraising") {
+    const receipts = await campaign.readReceipts();
+    return receipts.filter(({ datum }) => datum.buyer === titular).map(({ datum, utxo }) => {
+      const creditos = creditsFor(datum.principal, tasa).toString();
+      return {
+        ref: formatOutputRef(utxo.input), principal: datum.principal.toString(),
+        creditos, recibidos: "0", pendientes: creditos, disponibles: "0",
+      };
+    });
+  }
+  if (estado !== "settled") return [];
+  const vestings = await campaign.readVestings(conexion.now);
+  return vestings.filter(({ datum }) => datum.beneficiary.hash === titular).map(({ datum, utxo, remaining, claimable }) => {
+    const { total } = datum.vesting[0];
+    return {
+      ref: formatOutputRef(utxo.input),
+      // The vesting output keeps the credits, not what was paid for them.
+      principal: paymentFor(total, tasa).toString(),
+      creditos: total.toString(),
+      recibidos: (total - remaining).toString(),
+      pendientes: remaining.toString(),
+      disponibles: claimable.toString(),
+    };
+  });
+}
+
+/**
+ * The campaign's state, or null when it has none this version of the contract
+ * can read. A logic upgrade keeps the campaign's address, so a campaign opened
+ * before the terms changed is still there with a datum of another shape. It
+ * is left out instead of failing the whole catalogue.
+ */
+async function leerEstado(campaign: AdelantoCampaign) {
+  try {
+    return (await campaign.readState())?.datum ?? null;
+  } catch (error) {
+    if (error instanceof Error && /Adelanto (datum|output)/.test(error.message)) return null;
+    throw error;
+  }
+}
+
 async function leerCampana(conexion: Conexion, id: string, direccion: string | null): Promise<CampanaEnRed | null> {
   const registro = await abrirCampana(conexion, id);
   if (!registro) return null;
   const { campaign, presentacion } = registro;
-  const state = (await campaign.readState())?.datum;
+  const state = await leerEstado(campaign);
   if (!state) return null;
+  const { terms } = state;
   const titular = direccion ? claveDeDireccion(direccion, conexion.red) : null;
-  const [receipts, saldo] = await Promise.all([
-    titular ? campaign.readReceipts() : [],
+  const [recibos, saldo] = await Promise.all([
+    titular ? leerRecibos(conexion, campaign, state.status.kind, terms.bonusBps, titular) : [],
     direccion ? campaign.readCreditBalance(direccion) : 0n,
   ]);
-  const { terms } = state;
+  const liquidada = state.status.kind === "settled" ? state.status.at : null;
   return {
     id,
     comercio: presentacion.comercio,
@@ -147,20 +215,13 @@ async function leerCampana(conexion: Conexion, id: string, direccion: string | n
     tasaBps: terms.bonusBps.toString(),
     comisionBps: terms.feeBps.toString(),
     cierre: terms.deadline,
+    liquidada,
     ahora: conexion.now,
-    cantidadEntregas: terms.installments,
+    liberacion: liberacionDe(terms, liquidada),
     depositoRecibo: terms.reserve.toString(),
     aporteDisponible: state.status.kind === "fundraising" && conexion.now < terms.deadline &&
       state.receipts < maxCampaignReceipts && (terms.cap === null || state.raised < terms.cap),
-    recibos: receipts.filter(({ datum }) => datum.buyer === titular).map(({ datum, utxo }) => {
-      const schedule = creditSchedule(state, datum, conexion.now);
-      return {
-        ref: formatOutputRef(utxo.input),
-        principal: datum.principal.toString(),
-        pendientes: (schedule.face - datum.claimed).toString(),
-        disponibles: schedule.claimable.toString(),
-      };
-    }),
+    recibos,
     saldo: saldo.toString(),
     esComercio: titular === terms.merchant,
   };
@@ -242,8 +303,7 @@ async function prepararApertura(
   const target = BigInt(campo(body, "amount", /^[1-9]\d{0,14}$/));
   const bonusBps = BigInt(campo(body, "bonus", /^(?:0|[1-9]\d{0,3})$/));
   const dias = Number(campo(body, "days", /^(?:[1-9]|[1-8]\d|90)$/));
-  const installments = Number(campo(body, "installments", /^(?:[1-9]|1[0-2])$/));
-  const semanas = Number(campo(body, "weeks", /^[1-4]$/));
+  const semanas = Number(campo(body, "weeks", /^(?:[1-9]|[1-4]\d|5[0-2])$/));
   if (bonusBps > 5000n) throw new AdelantoError("El extra máximo del devnet es 50 %.");
   if (!hasBundledBlueprint()) throw new AdelantoError("Primero compilá los contratos de Adelanto.", 503);
 
@@ -264,7 +324,7 @@ async function prepararApertura(
   const opening = await campaign.open(payer, {
     payout: address,
     target, bonusBps, cap: null, deadline: await chainTime(conexion.provider) + dias * 86_400_000,
-    installments, intervalMs: semanas * 604_800_000, firstDelayMs: 0, reserve: 3_000_000n,
+    ...terminosDeLiberacion(semanas), reserve: 3_000_000n,
   });
   await opening.sign({ signers: platform });
   return { opening, publication: { deployment: campaign.deployment, presentacion: {
@@ -276,7 +336,7 @@ export async function preparar(body: Entrada): Promise<FirmaAdelanto> {
   const conexion = await conectar();
   const address = campo(body, "address");
   const key = claveDeDireccion(address, conexion.red);
-  const op = campo(body, "operation", /^(open|contribute|settle|deliver|redeem)$/) as OperacionAdelanto | "open";
+  const op = campo(body, "operation", /^(open|contribute|settle|claim|redeem)$/) as OperacionAdelanto | "open";
   const utxos = await conexion.provider.fetchAddressUTxOs(address);
   if (!utxos.length) throw new AdelantoError(`Tu billetera no tiene fondos en ${conexion.red.nombre}.`);
   const payer = { getChangeAddress: async () => address, getUtxos: async () => utxos };
@@ -305,9 +365,9 @@ export async function preparar(body: Entrada): Promise<FirmaAdelanto> {
     case "settle":
       built = await campaign.settle(payer);
       break;
-    case "deliver": {
-      const ref = outputRef.exec(campo(body, "receipt", outputRef))!;
-      built = await campaign.deliver(payer, { txHash: ref[1], outputIndex: Number(ref[2]) });
+    case "claim": {
+      const ref = outputRef.exec(campo(body, "vesting", outputRef))!;
+      built = await campaign.claim(payer, { txHash: ref[1], outputIndex: Number(ref[2]) });
       break;
     }
   }

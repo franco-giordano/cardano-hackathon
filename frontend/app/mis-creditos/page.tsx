@@ -1,36 +1,94 @@
 "use client";
 
+import { useState } from "react";
 import Link from "next/link";
 
 import { EstadoTransaccion, useCampanasEnRed, useTransaccion } from "@/components/adelanto-en-red";
 import { useBilletera } from "@/components/billetera-contexto";
 import { Encabezado, Pagina } from "@/components/encabezado";
-import { mostrarAda, mostrarCreditos, type CampanaEnRed } from "@/lib/adelanto-live";
+import {
+  finDelDia, habilitados, mostrarAda, mostrarCreditos, mostrarDia, sumarRecibos, type CampanaEnRed,
+} from "@/lib/adelanto-live";
 import { ESTILO_BOTON, ESTILO_GRILLA, ESTILO_TITULO } from "@/lib/estilos";
 
+// A summary reads in two places, cut and never rounded up. The exact amounts
+// are where they are spent, in the redemption.
+const DECIMALES = 2;
+
+/**
+ * What a wallet holds in one campaign, in a few lines however many times it
+ * contributed: the contributions add up. The settlement locks each one in a
+ * vesting output of its own and a claim spends one of them, so claiming what
+ * several have vested asks for one signature each, one after the other.
+ */
 function Tenencia({ campana, actualizar }: { campana: CampanaEnRed; actualizar: () => void }) {
   const cobro = useTransaccion(actualizar);
+  const [avance, setAvance] = useState<string>();
+  const { recibos } = campana;
+  const listos = recibos.filter((recibo) => BigInt(recibo.disponibles) > 0n);
+  const disponibles = sumarRecibos(recibos, "disponibles");
+  // What the day ends with: the schedule vests more before midnight than a
+  // claim would bring right now.
+  const alFinalDeHoy = habilitados(
+    recibos.map((recibo) => recibo.creditos), campana.liberacion, finDelDia(campana.ahora),
+  ) - sumarRecibos(recibos, "recibidos");
+  const termina = campana.liberacion.fin;
+
+  async function retirar() {
+    // A claim replaces only the vesting output it spends, so the others keep
+    // their reference and the list taken here stays good until the end.
+    for (const [i, recibo] of listos.entries()) {
+      setAvance(listos.length > 1 ? `Aporte ${i + 1} de ${listos.length}.` : undefined);
+      if (!await cobro.iniciar(campana.id, "claim", { vesting: recibo.ref })) break;
+    }
+    setAvance(undefined);
+  }
+
   return (
     <section className="flex flex-col gap-space-sm border border-primary-container bg-surface-container-lowest p-space-md">
       <Link href={`/campana/${campana.id}`} className="font-headline-sm text-headline-sm text-primary">
         {campana.comercio}
       </Link>
-      <p><strong>{mostrarCreditos(campana.saldo)} créditos</strong> para usar hoy</p>
-      {campana.recibos.map((recibo) => (
-        <div key={recibo.ref} className="flex flex-col gap-space-xs border-t border-outline-variant py-space-sm">
-          <p>Aportaste {mostrarAda(recibo.principal)}.</p>
-          <p>{mostrarCreditos(recibo.pendientes)} créditos por entregar.</p>
-          {BigInt(recibo.disponibles) > 0n && (
-            <button type="button" className={ESTILO_BOTON.secundario} disabled={cobro.ocupado}
-              onClick={() => cobro.iniciar(campana.id, "deliver", { receipt: recibo.ref })}>
-              Recibir {mostrarCreditos(recibo.disponibles)} créditos
-            </button>
+      <p><strong>{mostrarCreditos(campana.saldo, DECIMALES)} créditos</strong> para usar hoy</p>
+      {recibos.length > 0 && (
+        <div className="flex flex-col gap-space-xs border-t border-outline-variant pt-space-sm">
+          <p>
+            Aportaste {mostrarAda(sumarRecibos(recibos, "principal"), DECIMALES)}
+            {recibos.length > 1 && ` en ${recibos.length} aportes`}.
+          </p>
+          <p>{mostrarCreditos(sumarRecibos(recibos, "pendientes"), DECIMALES)} créditos por retirar.</p>
+          {campana.liquidada === null ? (
+            <p>
+              Empiezan a habilitarse cuando la campaña se liquide: como muy pronto,
+              el {mostrarDia(campana.liberacion.inicio)}.
+            </p>
+          ) : campana.ahora < termina && (
+            <>
+              {alFinalDeHoy > disponibles && (
+                <p>Al final de hoy vas a poder retirar {mostrarCreditos(alFinalDeHoy, DECIMALES)} créditos.</p>
+              )}
+              <p>Terminan de habilitarse el {mostrarDia(termina)}.</p>
+            </>
           )}
         </div>
-      ))}
+      )}
+      {listos.length > 0 && (
+        <>
+          <button type="button" className={ESTILO_BOTON.secundario} disabled={cobro.ocupado || !!avance}
+            onClick={retirar}>
+            Retirar {mostrarCreditos(disponibles, DECIMALES)} créditos
+          </button>
+          {listos.length > 1 && (
+            <p className="font-body-sm text-body-sm text-on-surface-variant">
+              Tu billetera te va a pedir {listos.length} firmas, una por cada aporte.
+            </p>
+          )}
+        </>
+      )}
       {BigInt(campana.saldo) > 0n && (
         <Link href={`/canjear/${campana.id}`} className={ESTILO_BOTON.primario}>Canjear créditos</Link>
       )}
+      {avance && <p role="status" className="font-body-sm text-body-sm text-primary">{avance}</p>}
       <EstadoTransaccion aviso={cobro.aviso} hash={cobro.hash} />
     </section>
   );

@@ -12,21 +12,33 @@ export function useCampanasEnRed(id?: string, conBilletera = false) {
   const direccion = conBilletera && estado.paso === "conectada" ? estado.conexion.direccion : undefined;
   const params = new URLSearchParams();
   if (id) params.set("id", id);
+  const urlPublica = `?${params}`;
   if (direccion) params.set("address", direccion);
   const url = `?${params}`;
   const [revision, setRevision] = useState(0);
-  const [respuesta, setRespuesta] = useState<{ url: string; datos?: CatalogoAdelanto; error?: string }>();
+  // The last answer to each request. The one asked without a wallet is kept
+  // apart from the wallet's, so a screen can show what is public while the
+  // wallet's answer loads, or when it fails.
+  const [respuestas, setRespuestas] = useState<Record<string, { datos?: CatalogoAdelanto; error?: string }>>({});
   useEffect(() => {
     const controller = new AbortController();
     adelantoApi<CatalogoAdelanto>(url, undefined, controller.signal)
-      .then((datos) => setRespuesta({ url, datos }))
+      .then((datos) => setRespuestas((anteriores) => ({ ...anteriores, [url]: { datos } })))
       .catch((error: Error) => {
-        if (!controller.signal.aborted) setRespuesta({ url, error: error.message });
+        if (!controller.signal.aborted) {
+          setRespuestas((anteriores) => ({ ...anteriores, [url]: { error: error.message } }));
+        }
       });
     return () => controller.abort();
   }, [url, revision]);
-  const actual = respuesta?.url === url ? respuesta : undefined;
-  return { ...actual, cargando: !actual, actualizar: () => setRevision((anterior) => anterior + 1) };
+  const actual = respuestas[url] as (typeof respuestas)[string] | undefined;
+  return {
+    ...actual,
+    cargando: !actual,
+    /** What the same request answered without a wallet, if it was asked. */
+    publica: respuestas[urlPublica]?.datos,
+    actualizar: () => setRevision((anterior) => anterior + 1),
+  };
 }
 
 async function firmar(firma: FirmaAdelanto, conexion: Conexion) {
@@ -59,11 +71,12 @@ export function useTransaccion(actualizar?: () => void) {
   const [ocupado, setOcupado] = useState(false);
   const pendiente = useRef(false);
 
-  async function ejecutar(preparar: (conexion: Conexion) => Promise<FirmaAdelanto>) {
-    if (pendiente.current) return;
+  /** Resolves to true once the transaction is in a block, so a caller can chain the next one. */
+  async function ejecutar(preparar: (conexion: Conexion) => Promise<FirmaAdelanto>): Promise<boolean> {
+    if (pendiente.current) return false;
     if (estado.paso !== "conectada") {
       setAviso("Conectá tu billetera para continuar.");
-      return;
+      return false;
     }
     pendiente.current = true;
     setOcupado(true);
@@ -78,7 +91,7 @@ export function useTransaccion(actualizar?: () => void) {
       if (envio.estado === "awaiting-merchant") {
         setCanje(firma.id);
         setAviso("Firmaste el canje. Compartí el enlace con el comercio para que lo confirme.");
-        return;
+        return false;
       }
       setHash(envio.hash);
       setAviso("Transacción enviada. Esperando confirmación…");
@@ -86,10 +99,12 @@ export function useTransaccion(actualizar?: () => void) {
       setAviso(incluida ? "Confirmada en Cardano." : "Enviada a Cardano. La confirmación sigue pendiente.");
       if (incluida) setPublicada(envio.campana);
       actualizar?.();
+      return incluida;
     } catch (error) {
       const detalle = error as { message?: string; info?: string; code?: number };
       setAviso(detalle.code === 2 ? "Se canceló la firma en la billetera." :
         detalle.info || detalle.message || "No se pudo completar la transacción.");
+      return false;
     } finally {
       pendiente.current = false;
       setOcupado(false);
@@ -98,7 +113,7 @@ export function useTransaccion(actualizar?: () => void) {
 
   return {
     aviso, hash, canje, publicada, ocupado,
-    iniciar: (id: string, operation: OperacionAdelanto, detalle: { amount?: string; receipt?: string } = {}) =>
+    iniciar: (id: string, operation: OperacionAdelanto, detalle: { amount?: string; vesting?: string } = {}) =>
       ejecutar(({ direccion }) => adelantoApi("", { id, operation, address: direccion, ...detalle })),
     publicar: (datos: Record<string, string>) =>
       ejecutar(({ direccion }) => adelantoApi("", { ...datos, operation: "open", address: direccion })),
