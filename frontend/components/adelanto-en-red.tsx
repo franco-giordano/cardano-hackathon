@@ -52,12 +52,18 @@ async function firmar(firma: FirmaAdelanto, conexion: Conexion) {
   return adelantoApi<EnvioAdelanto>("", { draft: firma.id, witness });
 }
 
+/**
+ * Asks whether a transaction is in a block until it is, for about 105
+ * seconds. A public network takes about 20 seconds per block and a devnet
+ * one, so the first question comes after 2 seconds and each wait is half as
+ * long again as the last, up to 10: 13 questions at most.
+ */
 async function esperarConfirmacion(hash: string) {
-  for (let i = 0; i < 40; i++) {
+  for (let espera = 2_000, total = 0; total < 100_000; total += espera, espera = Math.min(espera * 1.5, 10_000)) {
+    await new Promise((resolve) => setTimeout(resolve, espera));
     const status = await adelantoApi<{ estado: string }>(`?tx=${hash}`).catch(() => null);
     if (status?.estado === "included") return true;
     if (status?.estado === "failed") throw new Error("La transacción entró en un bloque, pero el contrato la rechazó.");
-    await new Promise((resolve) => setTimeout(resolve, 2_500));
   }
   return false;
 }

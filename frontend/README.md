@@ -87,6 +87,41 @@ en cadena. Se puede acompañar el despliegue con un objeto
 `{ "deployment": ..., "presentacion": ... }` cuyos campos de presentación
 son `comercio`, `barrio`, `proposito`, `foto` y `fotoAlt`.
 
+## Caché de las lecturas
+
+En una red pública, cada consulta al indexador gasta la cuota de una sola
+`DEMETER_API_KEY`, la misma para todos los visitantes. Por eso el servidor
+guarda en memoria lo que lee de la cadena, con `"use cache"` de Next.js, y
+todos los visitantes comparten la respuesta.
+
+| Dato | Se comparte por | Se guarda |
+| --- | --- | --- |
+| Red y hora de la cadena | red | 5 s |
+| Estado de la campaña | campaña | 20 s |
+| Recibos y salidas de vesting | campaña | 20 s |
+| Saldo de créditos | campaña y dirección | 20 s |
+
+Cuando una transacción enviada desde la web entra en un bloque, lo guardado
+de su campaña se descarta en el momento. Quien aportó ve el cambio apenas se
+confirma. Los demás lo ven, como mucho, 20 segundos después. Preparar y
+enviar una transacción nunca usan el caché: leen la cadena en el momento.
+
+El caché vive en la memoria del proceso. Sirve con un solo servidor, que es
+lo que ya necesita `frontend/.adelanto/`. Con varias instancias cada una
+tendría el suyo y habría que configurar otro `cacheHandlers` en Next.js.
+
+En `next dev`, Next.js responde una vez más con lo guardado cuando ya venció
+y lo renueva por detrás, así que la primera recarga después de un rato puede
+mostrar datos viejos. `next start` espera la lectura nueva.
+
+Para ver cuánto le cuesta cada pedido al indexador, arrancá el servidor con
+`ADELANTO_MEDIR=1`. Registra cada consulta que sale hacia el indexador y,
+al terminar cada pedido a `/api/adelanto`, cuántas hizo.
+
+```sh
+ADELANTO_MEDIR=1 npm run start
+```
+
 ## Tareas
 
 | Tarea | Resultado |
