@@ -1,6 +1,6 @@
 import { StorageUnavailable } from "./types";
 
-export function storageConfig(env: NodeJS.ProcessEnv = process.env) {
+export function storageConfig(env: Record<string, string | undefined> = process.env) {
   const backend = env.ADELANTO_STORAGE?.trim() || "filesystem";
   if (backend === "filesystem") return { backend } as const;
   const url = env.SUPABASE_URL?.trim();

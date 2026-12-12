@@ -1,0 +1,31 @@
+begin;
+create extension if not exists pgtap with schema extensions;
+select plan(14);
+
+select ok(not has_table_privilege('anon', 'public.campaigns', 'SELECT'), 'anon cannot read campaigns');
+select ok(not has_table_privilege('authenticated', 'public.transaction_drafts', 'SELECT'), 'authenticated cannot read drafts');
+select ok(not has_table_privilege('anon', 'public.transaction_submissions', 'INSERT'), 'anon cannot insert submissions');
+select ok(not has_function_privilege('anon', 'public.touch_updated_at()', 'EXECUTE'), 'anon cannot call trigger function');
+select ok(not has_function_privilege('authenticated', 'public.touch_updated_at()', 'EXECUTE'), 'authenticated cannot call trigger function');
+select ok(not has_column_privilege('service_role', 'public.campaigns', 'deployment', 'UPDATE'), 'deployment is immutable through the API');
+select is((select count(*) from pg_class where oid in (
+  'public.campaigns'::regclass, 'public.transaction_drafts'::regclass, 'public.transaction_submissions'::regclass
+) and relrowsecurity), 3::bigint, 'RLS enabled on all three tables');
+
+select lives_ok($$insert into public.campaigns (chain, id, deployment, shop, neighborhood, purpose, photo_alt)
+values ('preprod', 'cafe', '{}', '', '', '', ''), ('devnet-1', 'cafe', '{}', '', '', '', '')$$, 'slug can recur across chains');
+select throws_ok($$insert into public.campaigns (chain, id, deployment, shop, neighborhood, purpose, photo_alt)
+values ('preprod', 'cafe', '{}', '', '', '', '')$$, '23505', null, 'slug is unique per chain');
+select lives_ok($$insert into public.transaction_drafts (id, chain, campaign_id, operation, stage, merchant, tx, expires_at)
+values (gen_random_uuid(), 'preprod', 'unpublished', 'open', 'payer', '', '{}', now())$$, 'opening draft can precede a campaign');
+select throws_ok($$insert into public.transaction_drafts (id, chain, campaign_id, operation, stage, merchant, tx, expires_at)
+values (gen_random_uuid(), 'preprod', 'cafe', 'invalid', 'payer', '', '{}', now())$$, '23514', null, 'invalid draft operation is rejected');
+select throws_ok($$insert into public.transaction_drafts (id, chain, campaign_id, operation, stage, merchant, tx, expires_at)
+values (gen_random_uuid(), 'preprod', 'cafe', 'redeem', 'invalid', '', '{}', now())$$, '23514', null, 'invalid draft stage is rejected');
+select throws_ok($$insert into public.transaction_submissions (chain, tx_hash, campaign_id, draft_id, status)
+values ('preprod', repeat('a', 64), 'cafe', gen_random_uuid(), 'invalid')$$, '23514', null, 'invalid submission status is rejected');
+select throws_ok($$insert into public.transaction_submissions (chain, tx_hash, campaign_id, draft_id, status)
+values ('preprod', repeat('a', 64), 'cafe', gen_random_uuid(), 'included')$$, '23514', null, 'inclusion requires a confirmation time');
+
+select * from finish();
+rollback;

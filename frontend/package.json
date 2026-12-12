@@ -8,7 +8,9 @@
     "start": "next start",
     "lint": "eslint",
     "typecheck": "next typegen && tsc --noEmit",
-    "storage": "tsx scripts/storage.mts"
+    "storage": "tsx scripts/storage.mts",
+    "test:storage": "tsx --test lib/storage/storage.test.ts",
+    "test:storage:integration": "node scripts/test-storage-integration.mjs"
   },
   "dependencies": {
     "@supabase/supabase-js": "2.120.0",
