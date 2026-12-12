@@ -26,10 +26,11 @@ function Contenido({ campana, propia, errorPropio, actualizar }: {
   const cierre = useTransaccion(actualizar);
 
   // One column on a phone, in this order: the shop, the progress, the voucher,
-  // then how the credits arrive. From `lg` up the two wrappers become the
-  // columns: what the campaign is on the left, what you do about it on the
-  // right. Below `lg` they are `contents`, so the sections stack as one list
-  // and the explanation drops to the end.
+  // your contribution, then how the credits arrive. From `lg` up the two
+  // wrappers become the columns: what the campaign is and what you hold in it
+  // on the left, what you do about it on the right. Below `lg` they are
+  // `contents`, so the sections stack as one list in the order their `order`
+  // gives.
   return (
     <div className="flex flex-col gap-space-lg lg:grid lg:grid-cols-[minmax(0,1fr)_26rem] lg:items-start lg:gap-x-space-xl">
       <div className="contents lg:flex lg:flex-col lg:gap-space-lg">
@@ -47,6 +48,13 @@ function Contenido({ campana, propia, errorPropio, actualizar }: {
             <p className="mt-space-xs font-body-lg text-body-lg">{campana.proposito}</p>
           </div>
         </section>
+
+        {/* On a phone it follows the voucher; from `lg` up it takes the wide
+            column, where its chart and its list have room. A cancelled
+            campaign burned its receipts when it refunded them. */}
+        {campana.estado !== "cancelled" && (
+          <TuAporte campana={propia} error={errorPropio} className="order-1 lg:order-none" />
+        )}
 
         <section className="order-last flex flex-col gap-space-sm border border-primary-container bg-surface-container-lowest p-space-md lg:order-none">
           <h2 className="font-headline-sm text-headline-sm text-primary">Cómo te llegan los créditos</h2>
@@ -84,8 +92,6 @@ function Contenido({ campana, propia, errorPropio, actualizar }: {
           </section>
         )}
         <EstadoTransaccion aviso={cierre.aviso} hash={cierre.hash} />
-        {/* A cancelled campaign burned its receipts when it refunded them. */}
-        {campana.estado !== "cancelled" && <TuAporte campana={propia} error={errorPropio} />}
       </div>
     </div>
   );

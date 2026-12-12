@@ -1,17 +1,13 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 
 import { mostrarCreditos, mostrarDia, type CreditosDelDia } from "@/lib/adelanto-live";
 
-// The drawing's own units. The SVG scales as a whole to the width of the
-// sheet, which is close to this on every screen, so the text keeps its size.
-const ANCHO = 360;
-const ALTO = 156;
 const MARGEN = { izquierda: 38, derecha: 10, arriba: 18, abajo: 22 };
-const BASE = ALTO - MARGEN.abajo;
-
 const UNIDAD = 1_000_000;
+// The amounts are a summary: two places, cut like the rest of "Tu aporte".
+const DECIMALES = 2;
 
 /**
  * Round values for the axis, from zero to the first one at or past `maximo`:
@@ -25,20 +21,42 @@ function marcas(maximo: number): number[] {
   return Array.from({ length: Math.ceil(maximo / paso) + 1 }, (_, i) => i * paso);
 }
 
+/** The days that get a date under the axis: the first, the last, and as many between as fit. */
+function diasRotulados(cantidad: number, paso: number): number[] {
+  const ultimo = cantidad - 1;
+  const salto = Math.max(1, Math.ceil(72 / paso));
+  const dias = [];
+  for (let i = 0; (ultimo - i) * paso >= 56; i += salto) dias.push(i);
+  return [...dias, ultimo];
+}
+
 /**
  * How many credits a schedule has unlocked by the end of each day, as steps
  * that climb to the total. Pointing at a day, or walking the days with the
  * arrow keys, reads its amount above the drawing. The list of deliveries next
  * to it carries the same numbers as text.
+ *
+ * It is drawn at the width of whatever holds it, in real pixels, so the text
+ * keeps its size on a phone and on a wide column alike.
  */
 export function GraficoCreditos({ dias, ahora }: { dias: CreditosDelDia[]; ahora: number }) {
+  const caja = useRef<HTMLDivElement>(null);
+  const [ancho, setAncho] = useState(360);
   const [elegido, setElegido] = useState<number | null>(null);
+  useEffect(() => {
+    const observador = new ResizeObserver(([entrada]) => setAncho(Math.round(entrada.contentRect.width)));
+    observador.observe(caja.current!);
+    return () => observador.disconnect();
+  }, []);
+
+  const alto = Math.min(240, Math.max(156, Math.round(ancho * 0.36)));
+  const base = alto - MARGEN.abajo;
   const valores = dias.map((dia) => Number(dia.creditos) / UNIDAD);
   const ejeY = marcas(valores.at(-1)!);
   const tope = ejeY.at(-1)!;
-  const paso = (ANCHO - MARGEN.izquierda - MARGEN.derecha) / dias.length;
+  const paso = (ancho - MARGEN.izquierda - MARGEN.derecha) / dias.length;
   const x = (i: number) => MARGEN.izquierda + i * paso;
-  const y = (valor: number) => BASE - (valor / tope) * (BASE - MARGEN.arriba);
+  const y = (valor: number) => base - (valor / tope) * (base - MARGEN.arriba);
 
   const hoy = dias.findIndex((dia) => ahora >= dia.desde && ahora < dia.hasta);
   // With nothing pointed at, the reading is today's, or the total when today
@@ -55,8 +73,7 @@ export function GraficoCreditos({ dias, ahora }: { dias: CreditosDelDia[]; ahora
   });
 
   function apuntar(evento: React.PointerEvent<SVGSVGElement>) {
-    const caja = evento.currentTarget.getBoundingClientRect();
-    const posicion = ((evento.clientX - caja.left) / caja.width) * ANCHO;
+    const posicion = evento.clientX - evento.currentTarget.getBoundingClientRect().left;
     setElegido(Math.min(ultimo, Math.max(0, Math.floor((posicion - MARGEN.izquierda) / paso))));
   }
 
@@ -79,61 +96,65 @@ export function GraficoCreditos({ dias, ahora }: { dias: CreditosDelDia[]; ahora
           {indice === hoy ? "Al final de hoy" : `Al final del ${mostrarDia(dias[indice].desde)}`}
         </span>
         <strong className="font-label-lg text-label-lg text-primary">
-          {mostrarCreditos(dias[indice].creditos)} créditos
+          {mostrarCreditos(dias[indice].creditos, DECIMALES)} créditos
         </strong>
       </p>
-      <svg
-        viewBox={`0 0 ${ANCHO} ${ALTO}`}
-        role="group"
-        tabIndex={0}
-        aria-label={`Créditos habilitados por día, del ${mostrarDia(dias[0].desde)} al ${mostrarDia(dias[ultimo].desde)}. Las flechas recorren los días.`}
-        className="w-full touch-pan-y select-none"
-        onPointerMove={apuntar}
-        onPointerDown={apuntar}
-        onPointerLeave={() => setElegido(null)}
-        onKeyDown={recorrer}
-        onBlur={() => setElegido(null)}
-      >
-        {ejeY.map((marca) => (
-          <g key={marca}>
-            <line x1={MARGEN.izquierda} x2={ANCHO - MARGEN.derecha} y1={y(marca)} y2={y(marca)}
-              className="stroke-outline-variant" strokeWidth={1} />
-            <text x={MARGEN.izquierda - 6} y={y(marca)} dy="0.32em" textAnchor="end"
-              className="fill-on-surface-variant text-[11px] tabular-nums">
-              {numero.format(marca)}
+      <div ref={caja}>
+        <svg
+          width={ancho}
+          height={alto}
+          role="group"
+          tabIndex={0}
+          aria-label={`Créditos habilitados por día, del ${mostrarDia(dias[0].desde)} al ${mostrarDia(dias[ultimo].desde)}. Las flechas recorren los días.`}
+          className="block max-w-full touch-pan-y select-none"
+          onPointerMove={apuntar}
+          onPointerDown={apuntar}
+          onPointerLeave={() => setElegido(null)}
+          onKeyDown={recorrer}
+          onBlur={() => setElegido(null)}
+        >
+          {ejeY.map((marca) => (
+            <g key={marca}>
+              <line x1={MARGEN.izquierda} x2={ancho - MARGEN.derecha} y1={y(marca)} y2={y(marca)}
+                className="stroke-outline-variant" strokeWidth={1} />
+              <text x={MARGEN.izquierda - 6} y={y(marca)} dy="0.32em" textAnchor="end"
+                className="fill-on-surface-variant text-[11px] tabular-nums">
+                {numero.format(marca)}
+              </text>
+            </g>
+          ))}
+
+          <path d={`${escalera} V ${base} H ${x(0)} Z`} className="fill-primary-container/10" />
+          <path d={escalera} fill="none" strokeWidth={2} strokeLinejoin="round" strokeLinecap="round"
+            className="stroke-primary-container" />
+
+          {hoy >= 0 && (
+            <g>
+              <line x1={x(hoy + 0.5)} x2={x(hoy + 0.5)} y1={MARGEN.arriba - 4} y2={base}
+                strokeWidth={1.5} strokeDasharray="6 4" className="stroke-on-surface-variant" />
+              <text x={Math.min(ancho - MARGEN.derecha - 12, Math.max(MARGEN.izquierda + 12, x(hoy + 0.5)))}
+                y={MARGEN.arriba - 8} textAnchor="middle" className="fill-on-surface-variant text-[11px]">
+                Hoy
+              </text>
+            </g>
+          )}
+
+          {indice !== hoy && (
+            <line x1={x(indice + 0.5)} x2={x(indice + 0.5)} y1={MARGEN.arriba} y2={base}
+              strokeWidth={1} className="stroke-outline" />
+          )}
+          <circle cx={x(indice + 0.5)} cy={y(valores[indice])} r={4} strokeWidth={2}
+            className="fill-primary-container stroke-surface-container-lowest" />
+
+          {diasRotulados(dias.length, paso).map((i) => (
+            <text key={i} y={alto - 6} className="fill-on-surface-variant text-[11px] tabular-nums"
+              x={i === 0 ? x(0) : i === ultimo ? x(dias.length) : x(i + 0.5)}
+              textAnchor={i === 0 ? "start" : i === ultimo ? "end" : "middle"}>
+              {mostrarDia(dias[i].desde, true)}
             </text>
-          </g>
-        ))}
-
-        <path d={`${escalera} V ${BASE} H ${x(0)} Z`} className="fill-primary-container/10" />
-        <path d={escalera} fill="none" strokeWidth={2} strokeLinejoin="round" strokeLinecap="round"
-          className="stroke-primary-container" />
-
-        {hoy >= 0 && (
-          <g>
-            <line x1={x(hoy + 0.5)} x2={x(hoy + 0.5)} y1={MARGEN.arriba - 4} y2={BASE}
-              strokeWidth={1.5} strokeDasharray="6 4" className="stroke-on-surface-variant" />
-            <text x={Math.min(ANCHO - MARGEN.derecha - 12, Math.max(MARGEN.izquierda + 12, x(hoy + 0.5)))}
-              y={MARGEN.arriba - 8} textAnchor="middle" className="fill-on-surface-variant text-[11px]">
-              Hoy
-            </text>
-          </g>
-        )}
-
-        {indice !== hoy && (
-          <line x1={x(indice + 0.5)} x2={x(indice + 0.5)} y1={MARGEN.arriba} y2={BASE}
-            strokeWidth={1} className="stroke-outline" />
-        )}
-        <circle cx={x(indice + 0.5)} cy={y(valores[indice])} r={4} strokeWidth={2}
-          className="fill-primary-container stroke-surface-container-lowest" />
-
-        <text x={x(0)} y={ALTO - 6} className="fill-on-surface-variant text-[11px] tabular-nums">
-          {mostrarDia(dias[0].desde, true)}
-        </text>
-        <text x={x(dias.length)} y={ALTO - 6} textAnchor="end" className="fill-on-surface-variant text-[11px] tabular-nums">
-          {mostrarDia(dias[ultimo].desde, true)}
-        </text>
-      </svg>
+          ))}
+        </svg>
+      </div>
     </figure>
   );
 }

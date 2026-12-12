@@ -83,14 +83,19 @@ export function leerUnidades(texto: string): bigint {
   return adaEntera(BigInt(monto[1])) + BigInt((monto[2] ?? "").padEnd(6, "0"));
 }
 
-export function mostrarAda(lovelace: string | bigint): string {
-  return `${mostrarCreditos(lovelace)} ADA`;
+export function mostrarAda(lovelace: string | bigint, decimales?: number): string {
+  return `${mostrarCreditos(lovelace, decimales)} ADA`;
 }
 
-export function mostrarCreditos(unidades: string | bigint): string {
+/**
+ * An amount in atomic units as "1.234,5". It is exact unless `decimales` asks
+ * for fewer than six places; then it is cut, never rounded up, so a summary
+ * does not show more than there is.
+ */
+export function mostrarCreditos(unidades: string | bigint, decimales = 6): string {
   const monto = BigInt(unidades);
-  const decimales = (monto % 1_000_000n).toString().padStart(6, "0").replace(/0+$/, "");
-  return enteros.format(monto / 1_000_000n) + (decimales ? `,${decimales}` : "");
+  const fraccion = (monto % 1_000_000n).toString().padStart(6, "0").slice(0, decimales).replace(/0+$/, "");
+  return enteros.format(monto / 1_000_000n) + (fraccion ? `,${fraccion}` : "");
 }
 
 // The 24-hour clock is asked for by name: some browsers write es-AR times on
