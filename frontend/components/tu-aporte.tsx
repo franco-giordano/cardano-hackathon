@@ -3,11 +3,13 @@
 import Link from "next/link";
 
 import {
-  entregasPorSegundos, mostrarAda, mostrarCreditos, type CampanaEnRed, type ReciboEnRed,
+  combinarEntregas, creditosPorDia, entregasPorSegundos, mostrarAda, mostrarCreditos,
+  type CampanaEnRed, type ReciboEnRed,
 } from "@/lib/adelanto-live";
 import { ESTILO_BOTON } from "@/lib/estilos";
 import { useBilletera } from "./billetera-contexto";
 import { Cronograma, FECHAS_ESTIMADAS } from "./cronograma";
+import { GraficoCreditos } from "./grafico-creditos";
 
 function sumar(recibos: ReciboEnRed[], campo: "principal" | "creditos" | "recibidos" | "disponibles"): bigint {
   return recibos.reduce((total, recibo) => total + BigInt(recibo[campo]), 0n);
@@ -40,6 +42,10 @@ function Aportes({ campana }: { campana: CampanaEnRed }) {
     );
   }
   const disponibles = sumar(recibos, "disponibles");
+  // Every contribution to a campaign follows the same dates, so the wallet
+  // sees one schedule: what arrives each time, whichever receipt it is from.
+  const entregas = combinarEntregas(recibos);
+  const dias = creditosPorDia(entregas);
   return (
     <>
       <dl className="grid grid-cols-3 gap-space-sm">
@@ -47,14 +53,12 @@ function Aportes({ campana }: { campana: CampanaEnRed }) {
         <Dato nombre="Créditos totales">{mostrarCreditos(sumar(recibos, "creditos"))}</Dato>
         <Dato nombre="Ya recibiste">{mostrarCreditos(sumar(recibos, "recibidos"))}</Dato>
       </dl>
-      {recibos.map((recibo) => (
-        <div key={recibo.ref} className="flex flex-col gap-space-xs">
-          <h3 className="font-label-md text-label-md text-primary-container">
-            {recibos.length > 1 ? `Entregas del aporte de ${mostrarAda(recibo.principal)}` : "Entregas"}
-          </h3>
-          <Cronograma entregas={recibo.entregas} conSegundos={entregasPorSegundos(campana)} />
-        </div>
-      ))}
+      {/* Deliveries that all fall on one day make a single step: the list says it better. */}
+      {dias.length > 2 && dias.at(-1)!.creditos > 0n && <GraficoCreditos dias={dias} ahora={campana.ahora} />}
+      <div className="flex flex-col gap-space-xs">
+        <h3 className="font-label-md text-label-md text-primary-container">Entregas</h3>
+        <Cronograma entregas={entregas} conSegundos={entregasPorSegundos(campana)} />
+      </div>
       {campana.liquidada === null && <p className="font-body-sm text-body-sm">{FECHAS_ESTIMADAS}</p>}
       {disponibles > 0n && (
         <Link href="/mis-creditos" className={`${ESTILO_BOTON.secundario} text-center`}>

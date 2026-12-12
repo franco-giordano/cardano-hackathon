@@ -1,7 +1,8 @@
-import { mostrarCreditos, mostrarFecha, type EntregaEnRed } from "@/lib/adelanto-live";
+import { mostrarCreditos, mostrarFecha, type EntregaCombinada } from "@/lib/adelanto-live";
 
-const ESTADO: Record<EntregaEnRed["estado"], string | null> = {
+const ESTADO: Record<EntregaCombinada["estado"], string | null> = {
   entregada: "Recibida",
+  parcial: "Recibida en parte",
   disponible: "Lista para recibir",
   pendiente: null,
 };
@@ -20,7 +21,7 @@ export const FECHAS_ESTIMADAS =
 export function Cronograma({
   entregas, conSegundos,
 }: {
-  entregas: { fecha: number; creditos: string | bigint; estado?: EntregaEnRed["estado"] }[];
+  entregas: { fecha: number; creditos: string | bigint; estado?: EntregaCombinada["estado"] }[];
   conSegundos: boolean;
 }) {
   return (

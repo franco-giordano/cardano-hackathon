@@ -45,8 +45,12 @@ de prueba prepara y aprueba esa apertura con una billetera efímera. La
 billetera del comercio firma la misma transacción antes de que se envíe.
 
 Con la billetera conectada, la página de la campaña muestra en **Tu aporte**
-cuánto pusiste y la fecha y el monto de cada entrega. Las fechas son
-estimadas hasta que la campaña se liquida.
+cuánto pusiste, la fecha y el monto de cada entrega y un gráfico de los
+créditos que vas a tener habilitados al final de cada día. Si aportaste más
+de una vez, las entregas se suman. Las fechas son estimadas hasta que la
+campaña se liquida. El gráfico aparece cuando las entregas caen en más de un
+día, así que no se ve en las campañas del seed que entregan cada pocos
+segundos.
 
 Al cerrar el plazo, **Liquidar campaña** libera lo recaudado al comercio. La
 campaña pasa entonces a **Cerradas**, en **Explorar** y en **Tu comercio**,

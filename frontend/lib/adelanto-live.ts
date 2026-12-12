@@ -110,6 +110,73 @@ export function mostrarFecha(ms: number, conSegundos = false): string {
   return (conSegundos ? fechaConSegundos : fechaCorta).format(ms);
 }
 
+const dia = new Intl.DateTimeFormat("es-AR", { day: "numeric", month: "numeric", year: "numeric" });
+const diaCorto = new Intl.DateTimeFormat("es-AR", { day: "numeric", month: "numeric" });
+
+/** A day: "12/12/2026", or "12/12" where the year is plain from what surrounds it. */
+export function mostrarDia(ms: number, corto = false): string {
+  return (corto ? diaCorto : dia).format(ms);
+}
+
+/** One row of a wallet's schedule in a campaign, over all its receipts. */
+export type EntregaCombinada = {
+  fecha: number;
+  creditos: bigint;
+  /** "parcial": unlocked, and claimed from some of the receipts only. */
+  estado: EntregaEnRed["estado"] | "parcial";
+};
+
+/**
+ * The deliveries of several receipts as one schedule. Receipts of the same
+ * campaign unlock at the same moments, so each moment becomes one delivery
+ * with the credits of all of them.
+ */
+export function combinarEntregas(recibos: ReciboEnRed[]): EntregaCombinada[] {
+  const porFecha = new Map<number, EntregaCombinada>();
+  for (const entrega of recibos.flatMap((recibo) => recibo.entregas)) {
+    const anterior = porFecha.get(entrega.fecha);
+    porFecha.set(entrega.fecha, {
+      fecha: entrega.fecha,
+      creditos: (anterior?.creditos ?? 0n) + BigInt(entrega.creditos),
+      estado: !anterior || anterior.estado === entrega.estado ? entrega.estado : "parcial",
+    });
+  }
+  return [...porFecha.values()].sort((a, b) => a.fecha - b.fecha);
+}
+
+/** What a schedule has unlocked once a day is over. */
+export type CreditosDelDia = {
+  /** The day's first instant and the next day's, in the browser's time zone. */
+  desde: number;
+  hasta: number;
+  creditos: bigint;
+};
+
+/**
+ * The credits a schedule has unlocked by the end of each day, from the day
+ * before its first delivery, which ends with none, to the day of the last one.
+ * Empty for a schedule too long to draw day by day.
+ */
+export function creditosPorDia(entregas: { fecha: number; creditos: bigint }[]): CreditosDelDia[] {
+  if (entregas.length === 0) return [];
+  const primera = new Date(entregas[0].fecha);
+  const ultima = entregas.at(-1)!.fecha;
+  const dias: CreditosDelDia[] = [];
+  // Days are counted on the calendar, so one with a clock change still ends at midnight.
+  const medianoche = (i: number) =>
+    new Date(primera.getFullYear(), primera.getMonth(), primera.getDate() + i).getTime();
+  for (let i = -1; medianoche(i) <= ultima; i++) {
+    if (dias.length > 1100) return [];
+    const hasta = medianoche(i + 1);
+    dias.push({
+      desde: medianoche(i),
+      hasta,
+      creditos: entregas.reduce((total, entrega) => entrega.fecha < hasta ? total + entrega.creditos : total, 0n),
+    });
+  }
+  return dias;
+}
+
 /** Whether a campaign's deliveries are close enough to need the seconds. */
 export function entregasPorSegundos(campana: Pick<CampanaEnRed, "intervaloMs">): boolean {
   return campana.intervaloMs < 3_600_000;

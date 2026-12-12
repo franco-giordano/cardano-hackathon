@@ -124,11 +124,15 @@ liquidación o, si se canceló, por su plazo, porque la cancelación no registra
 fecha.
 
 La web muestra el cronograma de cada aporte con la misma cuenta que valida el
-contrato: la fecha y los créditos de cada entrega. Antes de la liquidación las
-fechas son estimadas y se cuentan desde el plazo, que es el momento más
-temprano en que la campaña puede liquidarse. Después son exactas. El recibo
-sale de la cadena con su última entrega, así que la web deja de mostrar ese
-aporte.
+contrato: la fecha y los créditos de cada entrega. En la página de la campaña,
+los aportes de una misma billetera se muestran como un solo cronograma: las
+entregas que se habilitan en el mismo momento se suman. Un gráfico muestra
+cuántos créditos lleva habilitados ese cronograma al final de cada día.
+
+Antes de la liquidación las fechas son estimadas y se cuentan desde el plazo,
+que es el momento más temprano en que la campaña puede liquidarse. Después
+son exactas. El recibo sale de la cadena con su última entrega, así que la web
+deja de mostrar ese aporte.
 
 Una campaña puede liquidarse desde la web al vencer su plazo. El titular puede
 emitir las entregas habilitadas de sus recibos y solicitar el canje de créditos
