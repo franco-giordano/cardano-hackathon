@@ -4,7 +4,7 @@ import { useState } from "react";
 import { installmentSchedule } from "cardano-hackathon-off-chain/math";
 
 import {
-  adaEntera, entregasPorSegundos, leerUnidades, mostrarAda, mostrarCreditos, type CampanaEnRed,
+  adaEntera, entregasPorSegundos, leerUnidades, mostrarAda, mostrarCreditos, mostrarFecha, type CampanaEnRed,
 } from "@/lib/adelanto-live";
 import { porcentaje } from "@/lib/formato";
 import { EstadoTransaccion, useTransaccion } from "./adelanto-en-red";
@@ -102,8 +102,9 @@ export function ValeCompra({ campana, actualizar }: { campana: CampanaEnRed; act
         <span className="font-label-lg text-label-lg">
           {entregas.length === 1 ? "Te llegan en una entrega" : `Te llegan en ${entregas.length} entregas`}
         </span>
-        <Cronograma entregas={entregas.map(({ at, credits }) => ({ fecha: at, creditos: credits }))}
-          conSegundos={entregasPorSegundos(campana)} />
+        <Cronograma entregas={entregas.map(({ at, credits }) => ({
+          clave: at, cuando: mostrarFecha(at, entregasPorSegundos(campana)), creditos: credits,
+        }))} />
         <p className="font-body-sm text-body-sm">{FECHAS_ESTIMADAS}</p>
         <p className="font-body-sm text-body-sm">
           La compra incluye {mostrarAda(campana.depositoRecibo)} de depósito por el recibo, más la comisión de red.

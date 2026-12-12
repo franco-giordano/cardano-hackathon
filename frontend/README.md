@@ -45,16 +45,19 @@ de prueba prepara y aprueba esa apertura con una billetera efímera. La
 billetera del comercio firma la misma transacción antes de que se envíe.
 
 Con la billetera conectada, la página de la campaña muestra en **Tu aporte**
-cuánto pusiste, la fecha y el monto de cada entrega y un gráfico de los
-créditos que vas a tener habilitados al final de cada día. Si aportaste más
-de una vez, las entregas se suman. Las fechas son estimadas hasta que la
-campaña se liquida. En las campañas del seed que entregan cada pocos
-segundos, el gráfico va segundo a segundo en lugar de día a día.
+cuánto pusiste, un gráfico de los créditos que vas a tener habilitados al
+final de cada día y la lista de lo que recibís cada día. Si aportaste más de
+una vez, todo se suma. Las fechas son estimadas hasta que la campaña se
+liquida. En las campañas del seed que entregan cada pocos segundos, todas las
+entregas caen el mismo día y el gráfico tiene un solo escalón.
 
 Al cerrar el plazo, **Liquidar campaña** libera lo recaudado al comercio. La
 campaña pasa entonces a **Cerradas**, en **Explorar** y en **Tu comercio**,
 junto con las canceladas.
-**Mis créditos** muestra qué entregas podés emitir desde cada recibo. Una vez
+**Mis créditos** resume cada campaña en pocas líneas: cuánto aportaste en
+total, cuánto falta entregar y cuánto podés recibir ya. Si aportaste más de
+una vez, **Recibir** pide una firma por cada aporte, porque el contrato
+entrega un recibo por transacción. Una vez
 emitidos los créditos, el cliente firma el canje y comparte su QR o enlace
 con el comercio para la segunda firma. El enlace dura hasta el vencimiento
 de la transacción. La cancelación y el reembolso atómico requieren a la

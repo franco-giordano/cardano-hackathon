@@ -3,8 +3,8 @@
 import Link from "next/link";
 
 import {
-  combinarEntregas, creditosEnElTiempo, entregasPorSegundos, mostrarAda, mostrarCreditos,
-  type CampanaEnRed, type ReciboEnRed,
+  creditosPorDia, entregasPorDia, mostrarAda, mostrarCreditos, mostrarDia, mostrarHora, sumarRecibos,
+  type CampanaEnRed,
 } from "@/lib/adelanto-live";
 import { ESTILO_BOTON } from "@/lib/estilos";
 import { useBilletera } from "./billetera-contexto";
@@ -12,13 +12,8 @@ import { Cronograma, FECHAS_ESTIMADAS } from "./cronograma";
 import { GraficoCreditos } from "./grafico-creditos";
 
 // The amounts here are a summary: two places, cut and never rounded up, so
-// the sheet does not show more than the wallet has. Mis créditos, where each
-// receipt is claimed, shows them whole.
+// the sheet does not show more than the wallet has.
 const DECIMALES = 2;
-
-function sumar(recibos: ReciboEnRed[], campo: "principal" | "creditos" | "recibidos" | "disponibles"): bigint {
-  return recibos.reduce((total, recibo) => total + BigInt(recibo[campo]), 0n);
-}
 
 function Dato({ nombre, children }: { nombre: string; children: React.ReactNode }) {
   return (
@@ -46,27 +41,31 @@ function Aportes({ campana }: { campana: CampanaEnRed }) {
       </>
     );
   }
-  const disponibles = sumar(recibos, "disponibles");
-  // Every contribution to a campaign follows the same dates, so the wallet
-  // sees one schedule: what arrives each time, whichever receipt it is from.
-  const entregas = combinarEntregas(recibos);
-  const enElTiempo = creditosEnElTiempo(entregas);
+  const disponibles = sumarRecibos(recibos, "disponibles");
+  // The wallet sees one schedule, by day: what each day brings, whichever
+  // receipt it comes from and however many deliveries make it up.
+  const entregas = entregasPorDia(recibos);
+  const dias = creditosPorDia(entregas);
   return (
     <>
       <dl className="grid grid-cols-3 gap-space-sm">
-        <Dato nombre="Aportaste">{mostrarAda(sumar(recibos, "principal"), DECIMALES)}</Dato>
-        <Dato nombre="Créditos totales">{mostrarCreditos(sumar(recibos, "creditos"), DECIMALES)}</Dato>
-        <Dato nombre="Ya recibiste">{mostrarCreditos(sumar(recibos, "recibidos"), DECIMALES)}</Dato>
+        <Dato nombre="Aportaste">{mostrarAda(sumarRecibos(recibos, "principal"), DECIMALES)}</Dato>
+        <Dato nombre="Créditos totales">{mostrarCreditos(sumarRecibos(recibos, "creditos"), DECIMALES)}</Dato>
+        <Dato nombre="Ya recibiste">{mostrarCreditos(sumarRecibos(recibos, "recibidos"), DECIMALES)}</Dato>
       </dl>
-      {/* A single delivery makes a single step: the list says it better. */}
-      {enElTiempo && enElTiempo.tramos.at(-1)!.creditos > 0n && (
-        <GraficoCreditos creditos={enElTiempo} ahora={campana.ahora} />
-      )}
+      {/* Missing only for a receipt worth nothing, or a schedule of years. */}
+      {dias.length > 0 && dias.at(-1)!.creditos > 0n && <GraficoCreditos dias={dias} ahora={campana.ahora} />}
       <div className="flex flex-col gap-space-xs">
-        <h3 className="font-label-md text-label-md text-primary-container">Entregas</h3>
-        {/* Where the sheet is wide, the list runs down two columns. */}
-        <Cronograma entregas={entregas} conSegundos={entregasPorSegundos(campana)} decimales={DECIMALES}
-          className="@md:columns-2 @md:gap-x-space-xl" />
+        <h3 className="font-label-md text-label-md text-primary-container">Lo que recibís cada día</h3>
+        {/* Where the sheet is wide, the list runs down two columns. The time
+            is there when the whole day's credits unlock at one moment. */}
+        <Cronograma decimales={DECIMALES} className="@md:columns-2 @md:gap-x-space-xl"
+          entregas={entregas.map(({ dia, momento, creditos, estado }) => ({
+            clave: dia,
+            cuando: mostrarDia(dia) + (momento === null ? "" : `, ${mostrarHora(momento)}`),
+            creditos,
+            estado,
+          }))} />
       </div>
       {campana.liquidada === null && <p className="font-body-sm text-body-sm">{FECHAS_ESTIMADAS}</p>}
       {disponibles > 0n && (

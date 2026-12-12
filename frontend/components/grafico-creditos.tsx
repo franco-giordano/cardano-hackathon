@@ -2,11 +2,7 @@
 
 import { useEffect, useRef, useState } from "react";
 
-import {
-  mostrarCreditos, mostrarDia, mostrarHora, type CreditosEnElTiempo, type Periodo,
-} from "@/lib/adelanto-live";
-
-type Tramo = CreditosEnElTiempo["tramos"][number];
+import { mostrarCreditos, mostrarDia, type CreditosDelDia } from "@/lib/adelanto-live";
 
 const MARGEN = { izquierda: 38, derecha: 10, arriba: 18, abajo: 22 };
 const UNIDAD = 1_000_000;
@@ -34,45 +30,17 @@ function diasRotulados(cantidad: number, paso: number): number[] {
   return [...dias, ultimo];
 }
 
-/** How each period is named, and how one of its moments is written. */
-const PERIODO: Record<Periodo, {
-  nombre: string;
-  /** The label under the axis for a period. */
-  eje: (tramo: Tramo) => string;
-  /** What the reading says before the amount. */
-  lectura: (tramo: Tramo, actual: boolean) => string;
-  /** The mark on the period the chain is in. */
-  ahora: string;
-}> = {
-  dia: {
-    nombre: "día",
-    eje: (tramo) => mostrarDia(tramo.desde, true),
-    lectura: (tramo, actual) => actual ? "Al final de hoy" : `Al final del ${mostrarDia(tramo.desde)}`,
-    ahora: "Hoy",
-  },
-  // Below a day, a period is named by the moment it ends.
-  hora: { nombre: "hora", eje: (tramo) => mostrarHora(tramo.hasta), lectura: (tramo) => `A las ${mostrarHora(tramo.hasta)}`, ahora: "Ahora" },
-  minuto: { nombre: "minuto", eje: (tramo) => mostrarHora(tramo.hasta), lectura: (tramo) => `A las ${mostrarHora(tramo.hasta)}`, ahora: "Ahora" },
-  segundo: {
-    nombre: "segundo",
-    eje: (tramo) => mostrarHora(tramo.hasta, true),
-    lectura: (tramo) => `A las ${mostrarHora(tramo.hasta, true)}`,
-    ahora: "Ahora",
-  },
-};
-
 /**
- * How many credits a schedule has unlocked by the end of each period (each
- * day, for a real campaign), as steps that climb to the total. Pointing at a
- * period, or walking them with the arrow keys, reads its amount above the
- * drawing. The list of deliveries next to it carries the same numbers as text.
+ * How many credits a schedule has unlocked by the end of each day, as steps
+ * that climb to the total. It is by day whatever the campaign: the question
+ * it answers is what you will have when a day is over. Pointing at a day, or
+ * walking the days with the arrow keys, reads its amount above the drawing.
+ * The list of deliveries next to it carries the same numbers as text.
  *
  * It is drawn at the width of whatever holds it, in real pixels, so the text
  * keeps its size on a phone and on a wide column alike.
  */
-export function GraficoCreditos({ creditos, ahora }: { creditos: CreditosEnElTiempo; ahora: number }) {
-  const { tramos: dias } = creditos;
-  const periodo = PERIODO[creditos.periodo];
+export function GraficoCreditos({ dias, ahora }: { dias: CreditosDelDia[]; ahora: number }) {
   const caja = useRef<HTMLDivElement>(null);
   const [ancho, setAncho] = useState(360);
   const [elegido, setElegido] = useState<number | null>(null);
@@ -122,10 +90,12 @@ export function GraficoCreditos({ creditos, ahora }: { creditos: CreditosEnElTie
   return (
     <figure className="flex flex-col gap-space-xs">
       <figcaption className="font-label-md text-label-md text-primary-container">
-        Créditos habilitados al final de cada {periodo.nombre}
+        Créditos habilitados al final de cada día
       </figcaption>
       <p aria-live="polite" className="flex items-baseline justify-between gap-space-sm font-body-sm text-body-sm">
-        <span className="text-on-surface-variant">{periodo.lectura(dias[indice], indice === hoy)}</span>
+        <span className="text-on-surface-variant">
+          {indice === hoy ? "Al final de hoy" : `Al final del ${mostrarDia(dias[indice].desde)}`}
+        </span>
         <strong className="font-label-lg text-label-lg text-primary">
           {mostrarCreditos(dias[indice].creditos, DECIMALES)} créditos
         </strong>
@@ -136,7 +106,7 @@ export function GraficoCreditos({ creditos, ahora }: { creditos: CreditosEnElTie
           height={alto}
           role="group"
           tabIndex={0}
-          aria-label={`Créditos habilitados por ${periodo.nombre}, hasta el ${mostrarDia(dias[ultimo].desde)}. Las flechas izquierda y derecha lo recorren.`}
+          aria-label={`Créditos habilitados al final de cada día, del ${mostrarDia(dias[0].desde)} al ${mostrarDia(dias[ultimo].desde)}. Las flechas izquierda y derecha recorren los días.`}
           className="block max-w-full touch-pan-y select-none"
           onPointerMove={apuntar}
           onPointerDown={apuntar}
@@ -165,7 +135,7 @@ export function GraficoCreditos({ creditos, ahora }: { creditos: CreditosEnElTie
                 strokeWidth={1.5} strokeDasharray="6 4" className="stroke-on-surface-variant" />
               <text x={Math.min(ancho - MARGEN.derecha - 12, Math.max(MARGEN.izquierda + 12, x(hoy + 0.5)))}
                 y={MARGEN.arriba - 8} textAnchor="middle" className="fill-on-surface-variant text-[11px]">
-                {periodo.ahora}
+                Hoy
               </text>
             </g>
           )}
@@ -181,7 +151,7 @@ export function GraficoCreditos({ creditos, ahora }: { creditos: CreditosEnElTie
             <text key={i} y={alto - 6} className="fill-on-surface-variant text-[11px] tabular-nums"
               x={i === 0 ? x(0) : i === ultimo ? x(dias.length) : x(i + 0.5)}
               textAnchor={i === 0 ? "start" : i === ultimo ? "end" : "middle"}>
-              {periodo.eje(dias[i])}
+              {mostrarDia(dias[i].desde, true)}
             </text>
           ))}
         </svg>

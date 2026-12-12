@@ -124,87 +124,103 @@ export function mostrarDia(ms: number, corto = false): string {
 }
 
 const hora = new Intl.DateTimeFormat("es-AR", { hour: "2-digit", minute: "2-digit", hourCycle: "h23" });
-const horaConSegundos = new Intl.DateTimeFormat("es-AR", {
-  hour: "2-digit", minute: "2-digit", second: "2-digit", hourCycle: "h23",
-});
 
-/** A time of day: "21:38", or "21:38:10". */
-export function mostrarHora(ms: number, conSegundos = false): string {
-  return (conSegundos ? horaConSegundos : hora).format(ms);
+/** A time of day: "21:38". */
+export function mostrarHora(ms: number): string {
+  return hora.format(ms);
 }
 
-/** One row of a wallet's schedule in a campaign, over all its receipts. */
-export type EntregaCombinada = {
-  fecha: number;
+/** One amount added over all the receipts a wallet holds in a campaign. */
+export function sumarRecibos(
+  recibos: ReciboEnRed[], campo: "principal" | "creditos" | "recibidos" | "pendientes" | "disponibles",
+): bigint {
+  return recibos.reduce((total, recibo) => total + BigInt(recibo[campo]), 0n);
+}
+
+/** The first instant of the day a moment falls on, in the browser's time zone. */
+function inicioDelDia(ms: number, corrido = 0): number {
+  const fecha = new Date(ms);
+  return new Date(fecha.getFullYear(), fecha.getMonth(), fecha.getDate() + corrido).getTime();
+}
+
+/** What a wallet gets from a campaign on one day, over all its receipts. */
+export type EntregaDelDia = {
+  /** The day's first instant. */
+  dia: number;
   creditos: bigint;
-  /** "parcial": unlocked, and claimed from some of the receipts only. */
+  /** "parcial": some of it is claimed already and the rest is not. */
   estado: EntregaEnRed["estado"] | "parcial";
+  /** When it unlocks, if all of it unlocks at one moment of the day. */
+  momento: number | null;
 };
 
 /**
- * The deliveries of several receipts as one schedule. Receipts of the same
- * campaign unlock at the same moments, so each moment becomes one delivery
- * with the credits of all of them.
+ * The deliveries of several receipts as one schedule by day: what a person
+ * cares about is what each day brings, whichever receipt it comes from and
+ * however many deliveries make it up.
  */
-export function combinarEntregas(recibos: ReciboEnRed[]): EntregaCombinada[] {
-  const porFecha = new Map<number, EntregaCombinada>();
+export function entregasPorDia(recibos: ReciboEnRed[]): EntregaDelDia[] {
+  const dias = new Map<number, EntregaDelDia & { estados: Set<EntregaEnRed["estado"]> }>();
   for (const entrega of recibos.flatMap((recibo) => recibo.entregas)) {
-    const anterior = porFecha.get(entrega.fecha);
-    porFecha.set(entrega.fecha, {
-      fecha: entrega.fecha,
+    const dia = inicioDelDia(entrega.fecha);
+    const anterior = dias.get(dia);
+    const estados = (anterior?.estados ?? new Set()).add(entrega.estado);
+    dias.set(dia, {
+      dia,
       creditos: (anterior?.creditos ?? 0n) + BigInt(entrega.creditos),
-      estado: !anterior || anterior.estado === entrega.estado ? entrega.estado : "parcial",
+      estados,
+      // All of one kind keeps the kind. Otherwise what counts is whether any
+      // of it is in the wallet already, and then whether any can be claimed.
+      estado: estados.size === 1 ? entrega.estado : estados.has("entregada") ? "parcial" : "disponible",
+      momento: !anterior || anterior.momento === entrega.fecha ? entrega.fecha : null,
     });
   }
-  return [...porFecha.values()].sort((a, b) => a.fecha - b.fecha);
+  return [...dias.values()].sort((a, b) => a.dia - b.dia);
 }
 
-/** The step a schedule is read at: days for a real campaign, less on a devnet. */
-export type Periodo = "dia" | "hora" | "minuto" | "segundo";
+/** The credits still locked that unlock first, and the day they do. */
+export function proximaEntrega(recibos: ReciboEnRed[]): { dia: number; creditos: bigint } | null {
+  const pendientes = recibos.flatMap((recibo) => recibo.entregas).filter((entrega) => entrega.estado === "pendiente");
+  if (pendientes.length === 0) return null;
+  const dia = inicioDelDia(Math.min(...pendientes.map((entrega) => entrega.fecha)));
+  return {
+    dia,
+    creditos: pendientes.reduce(
+      (total, entrega) => inicioDelDia(entrega.fecha) === dia ? total + BigInt(entrega.creditos) : total, 0n,
+    ),
+  };
+}
 
-const DURACION: Record<Exclude<Periodo, "dia">, number> = { hora: 3_600_000, minuto: 60_000, segundo: 1_000 };
-
-/** What a schedule has unlocked once each period is over. */
-export type CreditosEnElTiempo = {
-  periodo: Periodo;
-  /** Consecutive periods: each one's first instant, the next one's, and the credits unlocked by then. */
-  tramos: { desde: number; hasta: number; creditos: bigint }[];
+/** What a schedule has unlocked once a day is over. */
+export type CreditosDelDia = {
+  /** The day's first instant and the next day's, in the browser's time zone. */
+  desde: number;
+  hasta: number;
+  creditos: bigint;
 };
 
 /**
- * The credits a schedule has unlocked by the end of each period, from the
- * period before its first delivery, which ends with none, to the one of the
- * last. The period is the day when the deliveries span one or more. A devnet
- * campaign that delivers within hours, minutes or seconds is read at that
- * step, so it draws too. Null when every delivery comes at once, or when the
- * schedule is too long to draw day by day.
+ * The credits a schedule has unlocked by the end of each day, from the day
+ * before its first delivery, which ends with none, to the day of the last
+ * one. It is always by day, however close the deliveries are: what a person
+ * asks is what they will have when the day is over. Days are counted on the
+ * calendar, so one with a clock change still ends at midnight. Empty only for
+ * a schedule with no deliveries, or one too long to draw day by day.
  */
-export function creditosEnElTiempo(entregas: { fecha: number; creditos: bigint }[]): CreditosEnElTiempo | null {
-  if (entregas.length === 0) return null;
-  const primera = entregas[0].fecha;
-  const ultima = entregas.at(-1)!.fecha;
-  const lapso = ultima - primera;
-  const periodo: Periodo | undefined = lapso >= 86_400_000 ? "dia" :
-    (["hora", "minuto", "segundo"] as const).find((candidato) => lapso >= 2 * DURACION[candidato]);
-  if (!periodo) return null;
-
-  // Days are counted on the calendar, in the browser's time zone, so one with
-  // a clock change still ends at midnight. The rest are plain multiples.
-  const dia = new Date(primera);
-  const inicio = periodo === "dia"
-    ? (i: number) => new Date(dia.getFullYear(), dia.getMonth(), dia.getDate() + i).getTime()
-    : (i: number) => (Math.floor(primera / DURACION[periodo]) + i) * DURACION[periodo];
-  const tramos: CreditosEnElTiempo["tramos"] = [];
-  for (let i = -1; inicio(i) <= ultima; i++) {
-    if (tramos.length > 1100) return null;
-    const hasta = inicio(i + 1);
-    tramos.push({
-      desde: inicio(i),
+export function creditosPorDia(entregas: { dia: number; creditos: bigint }[]): CreditosDelDia[] {
+  if (entregas.length === 0) return [];
+  const ultimo = entregas.at(-1)!.dia;
+  const dias: CreditosDelDia[] = [];
+  for (let i = -1; inicioDelDia(entregas[0].dia, i) <= ultimo; i++) {
+    if (dias.length > 1100) return [];
+    const hasta = inicioDelDia(entregas[0].dia, i + 1);
+    dias.push({
+      desde: inicioDelDia(entregas[0].dia, i),
       hasta,
-      creditos: entregas.reduce((total, entrega) => entrega.fecha < hasta ? total + entrega.creditos : total, 0n),
+      creditos: entregas.reduce((total, entrega) => entrega.dia < hasta ? total + entrega.creditos : total, 0n),
     });
   }
-  return { periodo, tramos };
+  return dias;
 }
 
 /** Whether a campaign's deliveries are close enough to need the seconds. */

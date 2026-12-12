@@ -1,52 +1,81 @@
 "use client";
 
+import { useState } from "react";
 import Link from "next/link";
 
 import { EstadoTransaccion, useCampanasEnRed, useTransaccion } from "@/components/adelanto-en-red";
 import { useBilletera } from "@/components/billetera-contexto";
 import { Encabezado, Pagina } from "@/components/encabezado";
 import {
-  entregasPorSegundos, mostrarAda, mostrarCreditos, mostrarFecha, type CampanaEnRed, type ReciboEnRed,
+  mostrarAda, mostrarCreditos, mostrarDia, proximaEntrega, sumarRecibos, type CampanaEnRed,
 } from "@/lib/adelanto-live";
 import { ESTILO_BOTON, ESTILO_GRILLA, ESTILO_TITULO } from "@/lib/estilos";
 
-/** The first delivery of a receipt that is not unlocked yet, if any is left. */
-function ProximaEntrega({ campana, recibo }: { campana: CampanaEnRed; recibo: ReciboEnRed }) {
-  const proxima = recibo.entregas.find((entrega) => entrega.estado === "pendiente");
-  if (!proxima) return null;
-  return (
-    <p>
-      Próxima entrega: {mostrarCreditos(proxima.creditos)} créditos el{" "}
-      {mostrarFecha(proxima.fecha, entregasPorSegundos(campana))}
-      {campana.liquidada === null && " (fecha estimada, desde el cierre de la campaña)"}.
-    </p>
-  );
-}
+// A summary reads in two places, cut and never rounded up. The exact amounts
+// are where they are spent, in the redemption.
+const DECIMALES = 2;
 
+/**
+ * What a wallet holds in one campaign, in a few lines however many times it
+ * contributed: the receipts add up. The chain still delivers one receipt per
+ * transaction, so claiming what several of them have ready asks for one
+ * signature each, one after the other.
+ */
 function Tenencia({ campana, actualizar }: { campana: CampanaEnRed; actualizar: () => void }) {
   const cobro = useTransaccion(actualizar);
+  const [avance, setAvance] = useState<string>();
+  const { recibos } = campana;
+  const listos = recibos.filter((recibo) => BigInt(recibo.disponibles) > 0n);
+  const proxima = proximaEntrega(recibos);
+
+  async function recibir() {
+    // The receipts not delivered yet keep their reference while the others
+    // are, so the list taken here stays good until the end.
+    for (const [i, recibo] of listos.entries()) {
+      setAvance(listos.length > 1 ? `Aporte ${i + 1} de ${listos.length}.` : undefined);
+      if (!await cobro.iniciar(campana.id, "deliver", { receipt: recibo.ref })) break;
+    }
+    setAvance(undefined);
+  }
+
   return (
     <section className="flex flex-col gap-space-sm border border-primary-container bg-surface-container-lowest p-space-md">
       <Link href={`/campana/${campana.id}`} className="font-headline-sm text-headline-sm text-primary">
         {campana.comercio}
       </Link>
-      <p><strong>{mostrarCreditos(campana.saldo)} créditos</strong> para usar hoy</p>
-      {campana.recibos.map((recibo) => (
-        <div key={recibo.ref} className="flex flex-col gap-space-xs border-t border-outline-variant py-space-sm">
-          <p>Aportaste {mostrarAda(recibo.principal)}.</p>
-          <p>{mostrarCreditos(recibo.pendientes)} créditos por entregar.</p>
-          <ProximaEntrega campana={campana} recibo={recibo} />
-          {BigInt(recibo.disponibles) > 0n && (
-            <button type="button" className={ESTILO_BOTON.secundario} disabled={cobro.ocupado}
-              onClick={() => cobro.iniciar(campana.id, "deliver", { receipt: recibo.ref })}>
-              Recibir {mostrarCreditos(recibo.disponibles)} créditos
-            </button>
+      <p><strong>{mostrarCreditos(campana.saldo, DECIMALES)} créditos</strong> para usar hoy</p>
+      {recibos.length > 0 && (
+        <div className="flex flex-col gap-space-xs border-t border-outline-variant pt-space-sm">
+          <p>
+            Aportaste {mostrarAda(sumarRecibos(recibos, "principal"), DECIMALES)}
+            {recibos.length > 1 && ` en ${recibos.length} aportes`}.
+          </p>
+          <p>{mostrarCreditos(sumarRecibos(recibos, "pendientes"), DECIMALES)} créditos por entregar.</p>
+          {proxima && (
+            <p>
+              Próxima entrega: {mostrarCreditos(proxima.creditos, DECIMALES)} créditos el {mostrarDia(proxima.dia)}
+              {campana.liquidada === null && " (fecha estimada, desde el cierre de la campaña)"}.
+            </p>
           )}
         </div>
-      ))}
+      )}
+      {listos.length > 0 && (
+        <>
+          <button type="button" className={ESTILO_BOTON.secundario} disabled={cobro.ocupado || !!avance}
+            onClick={recibir}>
+            Recibir {mostrarCreditos(sumarRecibos(recibos, "disponibles"), DECIMALES)} créditos
+          </button>
+          {listos.length > 1 && (
+            <p className="font-body-sm text-body-sm text-on-surface-variant">
+              Tu billetera te va a pedir {listos.length} firmas, una por cada aporte.
+            </p>
+          )}
+        </>
+      )}
       {BigInt(campana.saldo) > 0n && (
         <Link href={`/canjear/${campana.id}`} className={ESTILO_BOTON.primario}>Canjear créditos</Link>
       )}
+      {avance && <p role="status" className="font-body-sm text-body-sm text-primary">{avance}</p>}
       <EstadoTransaccion aviso={cobro.aviso} hash={cobro.hash} />
     </section>
   );

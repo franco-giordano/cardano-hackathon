@@ -71,11 +71,12 @@ export function useTransaccion(actualizar?: () => void) {
   const [ocupado, setOcupado] = useState(false);
   const pendiente = useRef(false);
 
-  async function ejecutar(preparar: (conexion: Conexion) => Promise<FirmaAdelanto>) {
-    if (pendiente.current) return;
+  /** Resolves to true once the transaction is in a block, so a caller can chain the next one. */
+  async function ejecutar(preparar: (conexion: Conexion) => Promise<FirmaAdelanto>): Promise<boolean> {
+    if (pendiente.current) return false;
     if (estado.paso !== "conectada") {
       setAviso("Conectá tu billetera para continuar.");
-      return;
+      return false;
     }
     pendiente.current = true;
     setOcupado(true);
@@ -90,7 +91,7 @@ export function useTransaccion(actualizar?: () => void) {
       if (envio.estado === "awaiting-merchant") {
         setCanje(firma.id);
         setAviso("Firmaste el canje. Compartí el enlace con el comercio para que lo confirme.");
-        return;
+        return false;
       }
       setHash(envio.hash);
       setAviso("Transacción enviada. Esperando confirmación…");
@@ -98,10 +99,12 @@ export function useTransaccion(actualizar?: () => void) {
       setAviso(incluida ? "Confirmada en Cardano." : "Enviada a Cardano. La confirmación sigue pendiente.");
       if (incluida) setPublicada(envio.campana);
       actualizar?.();
+      return incluida;
     } catch (error) {
       const detalle = error as { message?: string; info?: string; code?: number };
       setAviso(detalle.code === 2 ? "Se canceló la firma en la billetera." :
         detalle.info || detalle.message || "No se pudo completar la transacción.");
+      return false;
     } finally {
       pendiente.current = false;
       setOcupado(false);
