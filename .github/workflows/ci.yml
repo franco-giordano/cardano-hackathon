@@ -108,7 +108,7 @@ jobs:
           npm run test:storage:integration
       - name: Verify generated database types
         run: |
-          npx --no-install supabase gen types typescript --local --schema public > lib/storage/database.types.ts
+          npm run storage:types
           git diff --exit-code -- lib/storage/database.types.ts
       - name: Stop local Supabase
         if: always()

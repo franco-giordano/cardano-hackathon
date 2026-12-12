@@ -2,7 +2,7 @@
 export type Json = string | number | boolean | null | { [key: string]: Json | undefined } | Json[]
 
 export type Database = {
-  
+
   "public": {
           Tables: {
             "campaigns": {
@@ -17,7 +17,7 @@ export type Database = {
                     "chain"?: string,"created_at"?: string,"deployment"?: NonNullable<Json>,"id"?: string,"neighborhood"?: string,"photo"?: string | null,"photo_alt"?: string,"purpose"?: string,"shop"?: string,"updated_at"?: string
                   }
                   Relationships: [
-                    
+
                   ]
                 },"transaction_drafts": {
                   Row: {
@@ -31,7 +31,7 @@ export type Database = {
                     "amount"?: string | null,"campaign_id"?: string,"chain"?: string,"created_at"?: string,"expires_at"?: string,"id"?: string,"merchant"?: string,"operation"?: string,"publication"?: Json | null,"stage"?: string,"tx"?: NonNullable<Json>,"updated_at"?: string,"version"?: number
                   }
                   Relationships: [
-                    
+
                   ]
                 },"transaction_submissions": {
                   Row: {
@@ -45,7 +45,7 @@ export type Database = {
                     "campaign_id"?: string,"chain"?: string,"confirmed_at"?: string | null,"created_at"?: string,"draft_id"?: string,"status"?: string,"tx_hash"?: string
                   }
                   Relationships: [
-                    
+
                   ]
                 }
           }
@@ -172,7 +172,7 @@ export type CompositeTypes<
 export const Constants = {
   "public": {
           Enums: {
-            
+
           }
         }
 } as const

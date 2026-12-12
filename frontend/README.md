@@ -90,48 +90,122 @@ on-chain state. The deployment can come with an object
 `{ "deployment": ..., "presentation": ... }` whose presentation fields are
 `shop`, `neighborhood`, `purpose`, `photo` and `photoAlt`.
 
-## Read cache
+## Storage
 
-On a public network, every indexer query spends the quota of a single
-`DEMETER_API_KEY`, shared by all visitors. That is why the server keeps what
-it reads from the chain in memory, with Next.js `"use cache"`, and all
-visitors share the response.
+The server uses JSON files by default. Set `ADELANTO_STORAGE=supabase` in
+`frontend/.env.local` or the server environment to use PostgreSQL. Start
+from [the environment template](.env.example). Set `SUPABASE_URL` and
+`SUPABASE_SECRET_KEY` to the project API URL and its server secret key.
+Keep the key in the server environment. A database outage returns HTTP
+503, so every request continues to use the configured backend.
 
-| Data | Shared per | Kept for |
-| --- | --- | --- |
-| Network and chain time | network | 5 s |
-| Campaign state | campaign | 20 s |
-| Receipts and vesting outputs | campaign | 20 s |
-| Credit balance | campaign and address | 20 s |
+The storage settings are independent of the Cardano settings. Campaigns,
+drafts, and submissions are scoped to the public network name or to
+`devnet-<zeroTime>` for the running Yaci generation. Each new Yaci genesis
+starts with a fresh catalog. The devnet seed keeps the CLI's deployment
+JSON and copies the current seed campaigns to the selected backend.
+Filesystem mode also checks earlier devnet JSON against the current chain
+before adopting those records.
 
-When a transaction submitted from the web app makes it into a block, what was
-cached for its campaign is discarded right away. The contributor sees the
-change as soon as it is confirmed. Everyone else sees it at most 20 seconds
-later. Preparing and submitting a transaction never use the cache: they read
-the chain at that moment.
+### Import Preprod campaigns
 
-The cache lives in the process memory. It works with a single server, which
-is what `frontend/.adelanto/` already requires. With several instances, each
-would have its own and another `cacheHandlers` would have to be configured in
-Next.js.
-
-In `next dev`, Next.js answers once more with the cached value after it
-expires and refreshes it in the background, so the first reload after a
-while may show stale data. `next start` waits for the fresh read.
-
-To see how much each request costs the indexer, start the server with
-`ADELANTO_MEASURE=1`. It logs every query sent to the indexer and, at the end
-of each request to `/api/adelanto`, how many it made.
+Put the public deployment JSON files in `frontend/.adelanto/preprod/`.
+Each file may contain the deployment directly or wrap it in
+`{ "deployment": ..., "presentation": ... }`. Plain deployments use the
+app's existing presentation defaults. From the repository root, run:
 
 ```sh
-ADELANTO_MEASURE=1 npm run start
+just -f frontend/Justfile seed-preprod --dry-run
+just -f frontend/Justfile seed-preprod
+just -f frontend/Justfile import-campaign taller-del-sur --dry-run
+just -f frontend/Justfile import-campaign taller-del-sur
 ```
+
+Each run reports created, updated, skipped, and rejected records. A repeated
+import skips identical campaigns and updates presentation changes. A
+different deployment for the same chain and slug is rejected. Both commands
+use the files as inputs and preserve them as backups. Imports perform no
+Cardano writes.
+
+### Maintain the database schema
+
+The pinned CLI is installed with the frontend's development dependencies.
+Use the local Supabase stack to develop and test schema changes. From
+`frontend/`:
+
+```sh
+npm ci
+npx supabase start
+npx supabase migration new describe_the_change
+npx supabase migration up --local
+npm run storage:types
+just test-storage-integration
+```
+
+Commit each SQL migration together with the generated types. Treat applied
+migrations as immutable and make fixes in new migrations. Keep real campaign
+records out of migrations and perform imports explicitly.
+
+Use the native [Supabase GitHub integration](https://supabase.com/docs/guides/deployment/branching/github-integration)
+on the Adelanto Preprod project with these settings.
+
+| Setting | Value |
+| --- | --- |
+| Repository | `franco-giordano/cardano-hackathon` |
+| Working directory | `frontend` |
+| Production branch | `main` |
+| Deploy to production | Enabled |
+| Automatic branching | Disabled |
+
+GitHub Actions starts a clean local database, applies migrations, checks
+SQL permissions and constraints, runs the storage contracts, and verifies
+the generated TypeScript types. Merging into `main` triggers schema
+deployment through Supabase. Keep schema changes in the migration files
+so the dashboard and local development follow the same history.
+
+### Cut over Preprod
+
+1. Let pending filesystem drafts finish or expire before switching the
+   shared server.
+2. Merge the migrations and verify their deployment in Supabase.
+3. Run the Preprod importer with Supabase settings, first with `--dry-run`
+   and then without it.
+4. Start the shared frontend with Supabase settings and verify the catalog,
+   a Preprod contribution, and a redemption using the buyer and merchant
+   wallets. Check that the second-signature link still works after a
+   frontend restart.
+5. Keep the deployment JSON and old draft files available for recovery.
+
+Use `just -f frontend/Justfile cleanup-drafts` periodically with the
+frontend's environment. It uses the current chain time for expiry and
+keeps submitted or interrupted drafts for at least 24 hours after their
+last update. Submission history survives cleanup.
+
+## Read cache
+
+The server uses Next.js `"use cache"` to share indexer reads among visitors
+and preserve the public provider quota.
+
+| Data | Shared per | Revalidated after |
+| --- | --- | --- |
+| Network and chain time | Network | 5 s |
+| Campaign state | Chain and campaign | 20 s |
+| Receipts and vesting outputs | Chain and campaign | 20 s |
+| Credit balance | Chain, campaign and address | 20 s |
+
+When a status check observes a known transaction in a block, it records
+the confirmation in storage. Subsequent reads on any frontend instance
+use the new campaign cache key. Preparing and submitting a transaction
+read the current chain directly.
+
+To measure indexer calls, start the server with `ADELANTO_MEASURE=1`.
 
 ## Tasks
 
 | Task | Result |
 | --- | --- |
 | `just frontend` | Builds the off-chain library and starts Next.js |
-| `just -f frontend/Justfile seed` | Opens the campaigns in `seed/campaigns.json` on the devnet |
-| `just -f frontend/Justfile test` | Runs TypeScript and ESLint |
+| `just -f frontend/Justfile seed` | Opens Yaci demo campaigns and synchronizes the catalog |
+| `just -f frontend/Justfile test` | Runs TypeScript, ESLint, and offline storage tests |
+| `just -f frontend/Justfile test-storage-integration` | Tests a running local Supabase stack |
 | `just -f frontend/Justfile build` | Builds the production frontend |

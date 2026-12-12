@@ -10,7 +10,8 @@
     "typecheck": "next typegen && tsc --noEmit",
     "storage": "tsx scripts/storage.mts",
     "test:storage": "tsx --test lib/storage/storage.test.ts",
-    "test:storage:integration": "node scripts/test-storage-integration.mjs"
+    "test:storage:integration": "node scripts/test-storage-integration.mjs",
+    "storage:types": "node scripts/generate-storage-types.mjs"
   },
   "dependencies": {
     "@supabase/supabase-js": "2.120.0",
