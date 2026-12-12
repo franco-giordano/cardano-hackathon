@@ -1,0 +1,87 @@
+"use client";
+
+import Link from "next/link";
+
+import {
+  entregasPorSegundos, mostrarAda, mostrarCreditos, type CampanaEnRed, type ReciboEnRed,
+} from "@/lib/adelanto-live";
+import { ESTILO_BOTON } from "@/lib/estilos";
+import { useBilletera } from "./billetera-contexto";
+import { Cronograma, FECHAS_ESTIMADAS } from "./cronograma";
+
+function sumar(recibos: ReciboEnRed[], campo: "principal" | "creditos" | "recibidos" | "disponibles"): bigint {
+  return recibos.reduce((total, recibo) => total + BigInt(recibo[campo]), 0n);
+}
+
+function Dato({ nombre, children }: { nombre: string; children: React.ReactNode }) {
+  return (
+    <div className="flex flex-col justify-end">
+      <dt className="font-body-sm text-body-sm text-on-surface-variant">{nombre}</dt>
+      <dd className="font-headline-sm text-headline-sm text-primary tabular-nums">{children}</dd>
+    </div>
+  );
+}
+
+function Aportes({ campana }: { campana: CampanaEnRed }) {
+  const { recibos } = campana;
+  if (recibos.length === 0) {
+    // A receipt leaves the chain with its last delivery, so having none does
+    // not mean the wallet never contributed.
+    return (
+      <>
+        <p>Esta billetera no tiene aportes con entregas pendientes en esta campaña.</p>
+        {BigInt(campana.saldo) > 0n && (
+          <p>
+            Tenés {mostrarCreditos(campana.saldo)} créditos de este comercio.{" "}
+            <Link href="/mis-creditos" className="underline">Ver mis créditos</Link>
+          </p>
+        )}
+      </>
+    );
+  }
+  const disponibles = sumar(recibos, "disponibles");
+  return (
+    <>
+      <dl className="grid grid-cols-3 gap-space-sm">
+        <Dato nombre="Aportaste">{mostrarAda(sumar(recibos, "principal"))}</Dato>
+        <Dato nombre="Créditos totales">{mostrarCreditos(sumar(recibos, "creditos"))}</Dato>
+        <Dato nombre="Ya recibiste">{mostrarCreditos(sumar(recibos, "recibidos"))}</Dato>
+      </dl>
+      {recibos.map((recibo) => (
+        <div key={recibo.ref} className="flex flex-col gap-space-xs">
+          <h3 className="font-label-md text-label-md text-primary-container">
+            {recibos.length > 1 ? `Entregas del aporte de ${mostrarAda(recibo.principal)}` : "Entregas"}
+          </h3>
+          <Cronograma entregas={recibo.entregas} conSegundos={entregasPorSegundos(campana)} />
+        </div>
+      ))}
+      {campana.liquidada === null && <p className="font-body-sm text-body-sm">{FECHAS_ESTIMADAS}</p>}
+      {disponibles > 0n && (
+        <Link href="/mis-creditos" className={`${ESTILO_BOTON.secundario} text-center`}>
+          Recibir {mostrarCreditos(disponibles)} créditos en Mis créditos
+        </Link>
+      )}
+    </>
+  );
+}
+
+/**
+ * What the connected wallet put into a campaign and when each delivery
+ * reaches it. `campana` is the answer asked with the wallet: undefined while
+ * it loads, and `error` when it failed.
+ */
+export function TuAporte({ campana, error }: { campana?: CampanaEnRed; error?: string }) {
+  const { estado, reconectando } = useBilletera();
+  return (
+    <section className="flex flex-col gap-space-sm border border-primary-container bg-surface-container-lowest p-space-md">
+      <h2 className="font-headline-sm text-headline-sm text-primary">Tu aporte</h2>
+      {estado.paso !== "conectada" ? (
+        reconectando
+          ? <p role="status">Buscando tu billetera…</p>
+          : <p>Conectá tu billetera para ver cuánto aportaste y cuándo recibís cada entrega.</p>
+      ) : error ? <p role="alert">{error}</p>
+        : campana ? <Aportes campana={campana} />
+        : <p role="status">Buscando tus aportes…</p>}
+    </section>
+  );
+}

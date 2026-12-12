@@ -7,14 +7,21 @@ import { useParams } from "next/navigation";
 import { BarraMeta, Sello } from "@/components/barras";
 import { EstadoTransaccion, useCampanasEnRed, useTransaccion } from "@/components/adelanto-en-red";
 import { Encabezado, Pagina } from "@/components/encabezado";
+import { TuAporte } from "@/components/tu-aporte";
 import { ValeCompra } from "@/components/vale-compra";
-import { mostrarAda, type CampanaEnRed } from "@/lib/adelanto-live";
+import { entregasPorSegundos, mostrarAda, mostrarFecha, type CampanaEnRed } from "@/lib/adelanto-live";
 import { ESTILO_BOTON } from "@/lib/estilos";
 import { porcentaje } from "@/lib/formato";
 
-function Contenido({ campana, actualizar }: { campana: CampanaEnRed; actualizar: () => void }) {
+function Contenido({ campana, propia, errorPropio, actualizar }: {
+  campana: CampanaEnRed;
+  /** The same campaign as the connected wallet sees it, once that loads. */
+  propia?: CampanaEnRed;
+  errorPropio?: string;
+  actualizar: () => void;
+}) {
   const avance = Number(BigInt(campana.recaudado) * 100n / BigInt(campana.meta));
-  const plazo = new Date(campana.cierre).toLocaleString("es-AR");
+  const plazo = mostrarFecha(campana.cierre, entregasPorSegundos(campana));
   const cerrada = campana.ahora >= campana.cierre;
   const cierre = useTransaccion(actualizar);
 
@@ -64,15 +71,7 @@ function Contenido({ campana, actualizar }: { campana: CampanaEnRed; actualizar:
           {campana.estado === "cancelled" && <Sello>Cancelada con reembolso</Sello>}
         </section>
 
-        {campana.aporteDisponible && (
-          <ValeCompra
-            id={campana.id}
-            tasa={{ num: 10_000n + BigInt(campana.tasaBps), den: 10_000n }}
-            cantidad={campana.cantidadEntregas}
-            deposito={campana.depositoRecibo}
-            actualizar={actualizar}
-          />
-        )}
+        {campana.aporteDisponible && <ValeCompra campana={campana} actualizar={actualizar} />}
         {campana.estado === "fundraising" && !campana.aporteDisponible && (
           <section className="flex flex-col gap-space-sm">
             <p>{cerrada ? "La campaña cerró. Ya se puede liquidar." : "La campaña alcanzó el máximo de aportes."}</p>
@@ -85,6 +84,8 @@ function Contenido({ campana, actualizar }: { campana: CampanaEnRed; actualizar:
           </section>
         )}
         <EstadoTransaccion aviso={cierre.aviso} hash={cierre.hash} />
+        {/* A cancelled campaign burned its receipts when it refunded them. */}
+        {campana.estado !== "cancelled" && <TuAporte campana={propia} error={errorPropio} />}
       </div>
     </div>
   );
@@ -92,13 +93,16 @@ function Contenido({ campana, actualizar }: { campana: CampanaEnRed; actualizar:
 
 function CampanaDesdeRuta() {
   const { id } = useParams<{ id: string }>();
-  const { datos, cargando, error, actualizar } = useCampanasEnRed(id);
-  const campana = datos?.campanas[0];
+  const { datos, publica, cargando, error, actualizar } = useCampanasEnRed(id, true);
+  // The answer asked with the wallet carries its receipts. Until it arrives,
+  // or if it fails, the page shows what it already knows without a wallet.
+  const propia = datos?.campanas[0];
+  const campana = propia ?? publica?.campanas[0];
   return (
     <>
-        {cargando && <p role="status">Cargando la campaña…</p>}
-        {error && <p role="alert">{error} <button type="button" className="underline" onClick={actualizar}>Reintentar</button></p>}
-        {campana && <Contenido campana={campana} actualizar={actualizar} />}
+        {!campana && cargando && <p role="status">Cargando la campaña…</p>}
+        {!campana && error && <p role="alert">{error} <button type="button" className="underline" onClick={actualizar}>Reintentar</button></p>}
+        {campana && <Contenido campana={campana} propia={propia} errorPropio={error} actualizar={actualizar} />}
     </>
   );
 }

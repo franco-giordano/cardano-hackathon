@@ -4,8 +4,8 @@ import { basename, resolve } from "node:path";
 
 import {
   AdelantoCampaign, type AdelantoDeployment, type BuiltTx, MeshWallet, TxBuilder, chainTime,
-  creditSchedule, formatOutputRef, hasBundledBlueprint, launchAdelantoSettings, maxCampaignReceipts, paymentKey,
-  prepareAdelantoCampaign,
+  creditSchedule, formatOutputRef, hasBundledBlueprint, installmentSchedule, launchAdelantoSettings,
+  maxCampaignReceipts, paymentKey, prepareAdelantoCampaign,
 } from "cardano-hackathon-off-chain";
 import {
   createProvider, loadConnectionEnv, resolveNetwork, topupOnDevnet, waitForTx,
@@ -134,6 +134,7 @@ async function leerCampana(conexion: Conexion, id: string, direccion: string | n
     direccion ? campaign.readCreditBalance(direccion) : 0n,
   ]);
   const { terms } = state;
+  const liquidada = state.status.kind === "settled" ? state.status.at : null;
   return {
     id,
     comercio: presentacion.comercio,
@@ -147,8 +148,11 @@ async function leerCampana(conexion: Conexion, id: string, direccion: string | n
     tasaBps: terms.bonusBps.toString(),
     comisionBps: terms.feeBps.toString(),
     cierre: terms.deadline,
+    liquidada,
     ahora: conexion.now,
     cantidadEntregas: terms.installments,
+    intervaloMs: terms.intervalMs,
+    demoraInicialMs: terms.firstDelayMs,
     depositoRecibo: terms.reserve.toString(),
     aporteDisponible: state.status.kind === "fundraising" && conexion.now < terms.deadline &&
       state.receipts < maxCampaignReceipts && (terms.cap === null || state.raised < terms.cap),
@@ -157,8 +161,18 @@ async function leerCampana(conexion: Conexion, id: string, direccion: string | n
       return {
         ref: formatOutputRef(utxo.input),
         principal: datum.principal.toString(),
+        creditos: schedule.face.toString(),
+        recibidos: datum.claimed.toString(),
         pendientes: (schedule.face - datum.claimed).toString(),
         disponibles: schedule.claimable.toString(),
+        // Settlement can only come at or after the deadline, so until it does
+        // the deadline gives the earliest dates.
+        entregas: installmentSchedule(datum.principal, terms, liquidada ?? terms.deadline).map((entrega) => ({
+          fecha: entrega.at,
+          creditos: entrega.credits.toString(),
+          estado: liquidada === null || entrega.at > conexion.now ? "pendiente" as const :
+            entrega.cumulative <= datum.claimed ? "entregada" as const : "disponible" as const,
+        })),
       };
     }),
     saldo: saldo.toString(),

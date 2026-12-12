@@ -5,8 +5,23 @@ import Link from "next/link";
 import { EstadoTransaccion, useCampanasEnRed, useTransaccion } from "@/components/adelanto-en-red";
 import { useBilletera } from "@/components/billetera-contexto";
 import { Encabezado, Pagina } from "@/components/encabezado";
-import { mostrarAda, mostrarCreditos, type CampanaEnRed } from "@/lib/adelanto-live";
+import {
+  entregasPorSegundos, mostrarAda, mostrarCreditos, mostrarFecha, type CampanaEnRed, type ReciboEnRed,
+} from "@/lib/adelanto-live";
 import { ESTILO_BOTON, ESTILO_GRILLA, ESTILO_TITULO } from "@/lib/estilos";
+
+/** The first delivery of a receipt that is not unlocked yet, if any is left. */
+function ProximaEntrega({ campana, recibo }: { campana: CampanaEnRed; recibo: ReciboEnRed }) {
+  const proxima = recibo.entregas.find((entrega) => entrega.estado === "pendiente");
+  if (!proxima) return null;
+  return (
+    <p>
+      Próxima entrega: {mostrarCreditos(proxima.creditos)} créditos el{" "}
+      {mostrarFecha(proxima.fecha, entregasPorSegundos(campana))}
+      {campana.liquidada === null && " (fecha estimada, desde el cierre de la campaña)"}.
+    </p>
+  );
+}
 
 function Tenencia({ campana, actualizar }: { campana: CampanaEnRed; actualizar: () => void }) {
   const cobro = useTransaccion(actualizar);
@@ -20,6 +35,7 @@ function Tenencia({ campana, actualizar }: { campana: CampanaEnRed; actualizar: 
         <div key={recibo.ref} className="flex flex-col gap-space-xs border-t border-outline-variant py-space-sm">
           <p>Aportaste {mostrarAda(recibo.principal)}.</p>
           <p>{mostrarCreditos(recibo.pendientes)} créditos por entregar.</p>
+          <ProximaEntrega campana={campana} recibo={recibo} />
           {BigInt(recibo.disponibles) > 0n && (
             <button type="button" className={ESTILO_BOTON.secundario} disabled={cobro.ocupado}
               onClick={() => cobro.iniciar(campana.id, "deliver", { receipt: recibo.ref })}>

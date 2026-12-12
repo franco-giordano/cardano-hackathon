@@ -44,7 +44,13 @@ podés publicar una campaña desde **Tu comercio**. En el devnet, la plataforma
 de prueba prepara y aprueba esa apertura con una billetera efímera. La
 billetera del comercio firma la misma transacción antes de que se envíe.
 
-Al cerrar el plazo, **Liquidar campaña** libera lo recaudado al comercio.
+Con la billetera conectada, la página de la campaña muestra en **Tu aporte**
+cuánto pusiste y la fecha y el monto de cada entrega. Las fechas son
+estimadas hasta que la campaña se liquida.
+
+Al cerrar el plazo, **Liquidar campaña** libera lo recaudado al comercio. La
+campaña pasa entonces a **Cerradas**, en **Explorar** y en **Tu comercio**,
+junto con las canceladas.
 **Mis créditos** muestra qué entregas podés emitir desde cada recibo. Una vez
 emitidos los créditos, el cliente firma el canje y comparte su QR o enlace
 con el comercio para la segunda firma. El enlace dura hasta el vencimiento

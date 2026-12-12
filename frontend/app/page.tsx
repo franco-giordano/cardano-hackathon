@@ -1,14 +1,21 @@
 "use client";
 
+import { useState } from "react";
 import Image from "next/image";
 import Link from "next/link";
 
 import { BarraMeta, Sello } from "@/components/barras";
 import { useCampanasEnRed } from "@/components/adelanto-en-red";
 import { Encabezado, Pagina } from "@/components/encabezado";
-import { mostrarAda, type CampanaEnRed } from "@/lib/adelanto-live";
+import { Pestanas } from "@/components/pestanas";
+import {
+  listaParaLiquidar, mostrarAda, mostrarFecha, separarCampanas, type CampanaEnRed,
+} from "@/lib/adelanto-live";
 import { ESTILO_TITULO } from "@/lib/estilos";
 import { porcentaje } from "@/lib/formato";
+
+const PIE =
+  "mt-space-xs flex flex-wrap items-center justify-between gap-space-sm border-t border-primary-container pt-space-sm";
 
 function Tarjeta({ campana, primera }: { campana: CampanaEnRed; primera: boolean }) {
   const avance = Number(BigInt(campana.recaudado) * 100n / BigInt(campana.meta));
@@ -42,20 +49,40 @@ function Tarjeta({ campana, primera }: { campana: CampanaEnRed; primera: boolean
           <span>{mostrarAda(campana.recaudado)} de {mostrarAda(campana.meta)}</span>
           <span>{avance} %</span>
         </div>
-        <div className="mt-space-xs flex items-center justify-between gap-space-sm border-t border-primary-container pt-space-sm">
-          <span className="font-headline-md text-headline-md text-stamp-red">
-            {porcentaje(BigInt(campana.tasaBps))} % más
-          </span>
-          <Sello>{campana.aporteDisponible ? "Abierta" : "Cerrada"}</Sello>
-        </div>
+        {campana.estado === "fundraising" ? (
+          <div className={PIE}>
+            <span className="font-headline-md text-headline-md text-stamp-red">
+              {porcentaje(BigInt(campana.tasaBps))} % más
+            </span>
+            <Sello>
+              {campana.aporteDisponible ? "Abierta" : listaParaLiquidar(campana) ? "Ya se puede liquidar" : "Cupo completo"}
+            </Sello>
+          </div>
+        ) : (
+          // A closed campaign sells nothing: the card says how it ended.
+          <div className={PIE}>
+            <span className="font-body-sm text-body-sm text-on-surface-variant">
+              {campana.cierre <= campana.ahora ? "Cerró" : "Cerraba"} el {mostrarFecha(campana.cierre)}
+              {" · "}ofrecía {porcentaje(BigInt(campana.tasaBps))} % más
+            </span>
+            <Sello>{campana.estado === "settled" ? "Liquidada" : "Cancelada con reembolso"}</Sello>
+          </div>
+        )}
       </div>
     </Link>
   );
 }
 
+const LISTAS = {
+  abiertas: { nombre: "Abiertas", vacia: "No hay campañas abiertas en esta red." },
+  cerradas: { nombre: "Cerradas", vacia: "Todavía no hay campañas cerradas en esta red." },
+} as const;
+
 export default function Explorar() {
   const { datos, cargando, error, actualizar } = useCampanasEnRed();
-  const campanas = datos?.campanas.filter((c) => c.estado === "fundraising");
+  const [lista, setLista] = useState<keyof typeof LISTAS>("abiertas");
+  const listas = datos && separarCampanas(datos.campanas);
+  const campanas = listas?.[lista];
   return (
     <>
       <Encabezado />
@@ -65,10 +92,18 @@ export default function Explorar() {
           <p className="text-on-surface-variant">Comprá créditos hoy y llevate más en los comercios del barrio.</p>
           {datos && <p className="font-label-md text-primary-container">{datos.red.nombre}</p>}
         </section>
-        <section aria-label="Campañas abiertas" className="grid grid-cols-1 gap-gutter lg:grid-cols-2 xl:grid-cols-3">
+        <Pestanas
+          etiqueta="Campañas"
+          actual={lista}
+          elegir={setLista}
+          opciones={(["abiertas", "cerradas"] as const).map((clave) => ({
+            clave, nombre: LISTAS[clave].nombre, cantidad: listas?.[clave].length,
+          }))}
+        />
+        <section aria-label={`Campañas ${LISTAS[lista].nombre.toLowerCase()}`} className="grid grid-cols-1 gap-gutter lg:grid-cols-2 xl:grid-cols-3">
           {cargando && <p role="status" className="col-span-full">Cargando campañas…</p>}
           {error && <p role="alert" className="col-span-full">{error} <button type="button" className="underline" onClick={actualizar}>Reintentar</button></p>}
-          {campanas?.length === 0 && <p className="col-span-full">No hay campañas abiertas en esta red.</p>}
+          {campanas?.length === 0 && <p className="col-span-full">{LISTAS[lista].vacia}</p>}
           {campanas?.map((campana, i) => <Tarjeta key={campana.id} campana={campana} primera={i === 0} />)}
         </section>
       </Pagina>

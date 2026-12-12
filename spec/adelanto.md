@@ -117,6 +117,19 @@ se guardan fuera de la cadena. El formulario de aporte muestra ADA y usa las
 condiciones que figuran en el estado on-chain. El titular firma en su billetera
 CIP-30. El recibo aparece en Mis créditos después de la confirmación.
 
+Explorar separa las campañas abiertas de las cerradas. Una campaña sigue
+abierta hasta que se liquida o se cancela, aunque haya vencido su plazo. Las
+cerradas se ordenan de la más reciente a la más antigua: por el momento de la
+liquidación o, si se canceló, por su plazo, porque la cancelación no registra
+fecha.
+
+La web muestra el cronograma de cada aporte con la misma cuenta que valida el
+contrato: la fecha y los créditos de cada entrega. Antes de la liquidación las
+fechas son estimadas y se cuentan desde el plazo, que es el momento más
+temprano en que la campaña puede liquidarse. Después son exactas. El recibo
+sale de la cadena con su última entrega, así que la web deja de mostrar ese
+aporte.
+
 Una campaña puede liquidarse desde la web al vencer su plazo. El titular puede
 emitir las entregas habilitadas de sus recibos y solicitar el canje de créditos
 emitidos. El canje se envía cuando el titular y el comercio han firmado la

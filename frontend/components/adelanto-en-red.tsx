@@ -12,21 +12,33 @@ export function useCampanasEnRed(id?: string, conBilletera = false) {
   const direccion = conBilletera && estado.paso === "conectada" ? estado.conexion.direccion : undefined;
   const params = new URLSearchParams();
   if (id) params.set("id", id);
+  const urlPublica = `?${params}`;
   if (direccion) params.set("address", direccion);
   const url = `?${params}`;
   const [revision, setRevision] = useState(0);
-  const [respuesta, setRespuesta] = useState<{ url: string; datos?: CatalogoAdelanto; error?: string }>();
+  // The last answer to each request. The one asked without a wallet is kept
+  // apart from the wallet's, so a screen can show what is public while the
+  // wallet's answer loads, or when it fails.
+  const [respuestas, setRespuestas] = useState<Record<string, { datos?: CatalogoAdelanto; error?: string }>>({});
   useEffect(() => {
     const controller = new AbortController();
     adelantoApi<CatalogoAdelanto>(url, undefined, controller.signal)
-      .then((datos) => setRespuesta({ url, datos }))
+      .then((datos) => setRespuestas((anteriores) => ({ ...anteriores, [url]: { datos } })))
       .catch((error: Error) => {
-        if (!controller.signal.aborted) setRespuesta({ url, error: error.message });
+        if (!controller.signal.aborted) {
+          setRespuestas((anteriores) => ({ ...anteriores, [url]: { error: error.message } }));
+        }
       });
     return () => controller.abort();
   }, [url, revision]);
-  const actual = respuesta?.url === url ? respuesta : undefined;
-  return { ...actual, cargando: !actual, actualizar: () => setRevision((anterior) => anterior + 1) };
+  const actual = respuestas[url] as (typeof respuestas)[string] | undefined;
+  return {
+    ...actual,
+    cargando: !actual,
+    /** What the same request answered without a wallet, if it was asked. */
+    publica: respuestas[urlPublica]?.datos,
+    actualizar: () => setRevision((anterior) => anterior + 1),
+  };
 }
 
 async function firmar(firma: FirmaAdelanto, conexion: Conexion) {
