@@ -3,21 +3,21 @@
 import { useParams } from "next/navigation";
 import { Suspense, useEffect, useState } from "react";
 
-import { EstadoTransaccion, useTransaccion } from "@/components/adelanto-en-red";
-import { Encabezado, Pagina } from "@/components/encabezado";
-import { adelantoApi, type FirmaAdelanto, mostrarCreditos } from "@/lib/adelanto-live";
-import { ESTILO_BOTON, ESTILO_TITULO } from "@/lib/estilos";
+import { TransactionStatus, useTransaction } from "@/components/chain-hooks";
+import { Header, Page } from "@/components/header";
+import { adelantoApi, type AdelantoSignRequest, formatCredits } from "@/lib/adelanto-live";
+import { BUTTON_STYLE, TITLE_STYLE } from "@/lib/styles";
 
-function ConfirmarDesdeRuta() {
+function ConfirmFromRoute() {
   const { id } = useParams<{ id: string }>();
-  const [firma, setFirma] = useState<FirmaAdelanto>();
+  const [signRequest, setSignRequest] = useState<AdelantoSignRequest>();
   const [error, setError] = useState<string>();
-  const canje = useTransaccion();
+  const redemption = useTransaction();
 
   useEffect(() => {
     const controller = new AbortController();
-    adelantoApi<FirmaAdelanto>(`?draft=${encodeURIComponent(id)}`, undefined, controller.signal)
-      .then(setFirma)
+    adelantoApi<AdelantoSignRequest>(`?draft=${encodeURIComponent(id)}`, undefined, controller.signal)
+      .then(setSignRequest)
       .catch((cause: Error) => {
         if (!controller.signal.aborted) setError(cause.message);
       });
@@ -26,32 +26,32 @@ function ConfirmarDesdeRuta() {
 
   return (
     <>
-        <h1 className={ESTILO_TITULO}>Confirmar canje</h1>
+        <h1 className={TITLE_STYLE}>Confirmar canje</h1>
         {error && <p role="alert">{error}</p>}
-        {!firma && !error && <p role="status">Buscando el canje…</p>}
-        {firma && (
+        {!signRequest && !error && <p role="status">Buscando el canje…</p>}
+        {signRequest && (
           <section className="flex flex-col gap-space-sm">
-            <p>{firma.comercio} · {mostrarCreditos(firma.monto ?? "0")} créditos</p>
-            <button type="button" className={ESTILO_BOTON.primario} disabled={canje.ocupado || !!canje.hash}
-              onClick={() => canje.aceptar(firma)}>
+            <p>{signRequest.shop} · {formatCredits(signRequest.amount ?? "0")} créditos</p>
+            <button type="button" className={BUTTON_STYLE.primary} disabled={redemption.busy || !!redemption.hash}
+              onClick={() => redemption.accept(signRequest)}>
               Firmar y confirmar el canje
             </button>
-            <EstadoTransaccion aviso={canje.aviso} hash={canje.hash} />
+            <TransactionStatus notice={redemption.notice} hash={redemption.hash} />
           </section>
         )}
     </>
   );
 }
 
-export default function ConfirmarCanje() {
+export default function ConfirmRedemption() {
   return (
     <>
-      <Encabezado />
-      <Pagina>
+      <Header />
+      <Page>
         <Suspense fallback={<p role="status">Buscando el canje…</p>}>
-          <ConfirmarDesdeRuta />
+          <ConfirmFromRoute />
         </Suspense>
-      </Pagina>
+      </Page>
     </>
   );
 }

@@ -1,14 +1,14 @@
 import {
-  GRUPOS,
-  type Nivel,
-  NOMBRE_NIVEL,
-  type Verificacion,
-} from "@/lib/reputacion";
-import { Icono } from "./icono";
+  CHECK_GROUPS,
+  type Level,
+  LEVEL_NAME,
+  type CheckKey,
+} from "@/lib/reputation";
+import { Icon } from "./icon";
 
 /** A shop's level next to its name: a green tick once it is verified. */
-export function InsigniaNivel({ nivel }: { nivel: Nivel }) {
-  if (nivel === "nuevo") {
+export function LevelBadge({ level }: { level: Level }) {
+  if (level === "new") {
     return (
       <span className="font-label-md text-label-md text-on-surface-variant">
         Comercio nuevo
@@ -17,43 +17,43 @@ export function InsigniaNivel({ nivel }: { nivel: Nivel }) {
   }
   return (
     <span className="inline-flex items-center gap-space-xs font-label-md text-label-md text-stamp-green">
-      <Icono nombre="listo" className="h-4 w-4" />
-      {NOMBRE_NIVEL[nivel]}
+      <Icon name="done" className="h-4 w-4" />
+      {LEVEL_NAME[level]}
     </span>
   );
 }
 
 /**
- * Every check, grouped, with the ones the shop has passed ticked. `pendiente`
+ * Every check, grouped, with the ones the shop has passed ticked. `pending`
  * renders what goes next to a check that is still missing (the shop's own
- * screen puts a button there); `conDetalle` adds what each check means.
+ * screen puts a button there); `withDetail` adds what each check means.
  */
-export function Chequeos({
-  hechas,
-  conDetalle = false,
-  pendiente,
+export function CheckList({
+  passed,
+  withDetail = false,
+  pending,
 }: {
-  hechas: readonly Verificacion[];
-  conDetalle?: boolean;
-  pendiente?: (clave: Verificacion) => React.ReactNode;
+  passed: readonly CheckKey[];
+  withDetail?: boolean;
+  pending?: (key: CheckKey) => React.ReactNode;
 }) {
   return (
     <div className="flex flex-col gap-space-md">
-      {GRUPOS.map((grupo) => (
-        <div key={grupo.nombre} className="flex flex-col gap-space-xs">
-          <h3 className="font-label-lg text-label-lg text-on-surface">{grupo.nombre}</h3>
+      {CHECK_GROUPS.map((group) => (
+        <div key={group.name} className="flex flex-col gap-space-xs">
+          <h3 className="font-label-lg text-label-lg text-on-surface">{group.name}</h3>
           <ul className="flex flex-col divide-y divide-outline-variant">
-            {grupo.chequeos.map((chequeo) => {
-              const hecha = hechas.includes(chequeo.clave);
+            {group.checks.map((check) => {
+              const done = passed.includes(check.key);
               return (
-                <li key={chequeo.clave} className="flex flex-col gap-space-xs py-space-sm">
+                <li key={check.key} className="flex flex-col gap-space-xs py-space-sm">
                   <div className="flex items-center justify-between gap-space-sm">
-                    <span className={hecha ? "" : "text-on-surface-variant"}>
-                      {chequeo.titulo}
+                    <span className={done ? "" : "text-on-surface-variant"}>
+                      {check.title}
                     </span>
-                    {hecha ? (
+                    {done ? (
                       <span className="inline-flex shrink-0 items-center gap-space-xs font-label-md text-label-md text-stamp-green">
-                        <Icono nombre="listo" className="h-4 w-4" />
+                        <Icon name="done" className="h-4 w-4" />
                         Listo
                       </span>
                     ) : (
@@ -62,12 +62,12 @@ export function Chequeos({
                       </span>
                     )}
                   </div>
-                  {conDetalle && (
+                  {withDetail && (
                     <p className="font-body-sm text-body-sm text-on-surface-variant">
-                      {chequeo.detalle}
+                      {check.detail}
                     </p>
                   )}
-                  {!hecha && pendiente?.(chequeo.clave)}
+                  {!done && pending?.(check.key)}
                 </li>
               );
             })}

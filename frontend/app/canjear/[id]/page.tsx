@@ -3,41 +3,41 @@
 import { Suspense } from "react";
 import { useParams } from "next/navigation";
 
-import { useCampanasEnRed } from "@/components/adelanto-en-red";
-import { useBilletera } from "@/components/billetera-contexto";
-import { Encabezado, Pagina } from "@/components/encabezado";
-import { ValeCanje } from "@/components/vale-canje";
-import { ESTILO_TITULO } from "@/lib/estilos";
+import { useChainCampaigns } from "@/components/chain-hooks";
+import { useWallet } from "@/components/wallet-context";
+import { Header, Page } from "@/components/header";
+import { RedemptionVoucher } from "@/components/redemption-voucher";
+import { TITLE_STYLE } from "@/lib/styles";
 
-function CanjearDesdeRuta() {
+function RedeemFromRoute() {
   const { id } = useParams<{ id: string }>();
-  const { estado } = useBilletera();
-  const { datos, cargando, error } = useCampanasEnRed(id, true);
-  const campana = datos?.campanas[0];
+  const { state } = useWallet();
+  const { data, loading, error } = useChainCampaigns(id, true);
+  const campaign = data?.campaigns[0];
   return (
     <>
-        <h1 className={ESTILO_TITULO}>
-          {campana ? `Canjear en ${campana.comercio}` : "Canjear créditos"}
+        <h1 className={TITLE_STYLE}>
+          {campaign ? `Canjear en ${campaign.shop}` : "Canjear créditos"}
         </h1>
-        {estado.paso !== "conectada" ? <p>Conectá la billetera que tiene los créditos.</p> :
-          cargando ? <p role="status">Consultando tus créditos…</p> :
+        {state.step !== "connected" ? <p>Conectá la billetera que tiene los créditos.</p> :
+          loading ? <p role="status">Consultando tus créditos…</p> :
           error ? <p role="alert">{error}</p> :
-          campana && BigInt(campana.saldo) > 0n
-            ? <ValeCanje key={campana.id} campanaId={campana.id} creditos={BigInt(campana.saldo)} />
+          campaign && BigInt(campaign.balance) > 0n
+            ? <RedemptionVoucher key={campaign.id} campaignId={campaign.id} credits={BigInt(campaign.balance)} />
             : <p>Todavía no tenés créditos disponibles para canjear en este comercio.</p>}
     </>
   );
 }
 
-export default function Canjear() {
+export default function Redeem() {
   return (
     <>
-      <Encabezado />
-      <Pagina>
+      <Header />
+      <Page>
         <Suspense fallback={<p role="status">Cargando tus créditos…</p>}>
-          <CanjearDesdeRuta />
+          <RedeemFromRoute />
         </Suspense>
-      </Pagina>
+      </Page>
     </>
   );
 }

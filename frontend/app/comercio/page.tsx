@@ -3,66 +3,66 @@
 import { useState } from "react";
 import Link from "next/link";
 
-import { useCampanasEnRed } from "@/components/adelanto-en-red";
-import { useBilletera } from "@/components/billetera-contexto";
-import { Encabezado, Pagina } from "@/components/encabezado";
-import { Pestanas } from "@/components/pestanas";
-import { listaParaLiquidar, mostrarAda, mostrarFecha, separarCampanas } from "@/lib/adelanto-live";
-import { ESTILO_BOTON, ESTILO_GRILLA, ESTILO_TITULO } from "@/lib/estilos";
+import { useChainCampaigns } from "@/components/chain-hooks";
+import { useWallet } from "@/components/wallet-context";
+import { Header, Page } from "@/components/header";
+import { Tabs } from "@/components/tabs";
+import { readyToSettle, formatAda, formatDateTime, splitCampaigns } from "@/lib/adelanto-live";
+import { BUTTON_STYLE, GRID_STYLE, TITLE_STYLE } from "@/lib/styles";
 
-const LISTAS = {
-  abiertas: { nombre: "Abiertas", vacia: "No tenés campañas abiertas en esta red." },
-  cerradas: { nombre: "Cerradas", vacia: "Todavía no cerraste ninguna campaña en esta red." },
+const LISTS = {
+  open: { name: "Abiertas", empty: "No tenés campañas abiertas en esta red." },
+  closed: { name: "Cerradas", empty: "Todavía no cerraste ninguna campaña en esta red." },
 } as const;
 
-export default function PanelDelComercio() {
-  const { estado } = useBilletera();
-  const { datos, error, cargando } = useCampanasEnRed(undefined, true);
-  const [lista, setLista] = useState<keyof typeof LISTAS>("abiertas");
-  const listas = separarCampanas(datos?.campanas.filter((campana) => campana.esComercio) ?? []);
+export default function ShopDashboard() {
+  const { state } = useWallet();
+  const { data, error, loading } = useChainCampaigns(undefined, true);
+  const [list, setList] = useState<keyof typeof LISTS>("open");
+  const lists = splitCampaigns(data?.campaigns.filter((campaign) => campaign.isMerchant) ?? []);
   return (
     <>
-      <Encabezado />
-      <Pagina ancho="ancha">
-        <h1 className={ESTILO_TITULO}>Tu comercio</h1>
-        {estado.paso !== "conectada" ? <p>Conectá la billetera del comercio para ver sus campañas.</p> :
-          cargando ? <p role="status">Buscando tus campañas…</p> :
+      <Header />
+      <Page width="wide">
+        <h1 className={TITLE_STYLE}>Tu comercio</h1>
+        {state.step !== "connected" ? <p>Conectá la billetera del comercio para ver sus campañas.</p> :
+          loading ? <p role="status">Buscando tus campañas…</p> :
           error ? <p role="alert">{error}</p> :
-          listas.abiertas.length + listas.cerradas.length === 0 ? <p>Esta billetera todavía no publicó campañas en esta red.</p> : (
+          lists.open.length + lists.closed.length === 0 ? <p>Esta billetera todavía no publicó campañas en esta red.</p> : (
             <>
-              <Pestanas
-                etiqueta="Tus campañas"
-                actual={lista}
-                elegir={setLista}
-                opciones={(["abiertas", "cerradas"] as const).map((clave) => ({
-                  clave, nombre: LISTAS[clave].nombre, cantidad: listas[clave].length,
+              <Tabs
+                label="Tus campañas"
+                current={list}
+                select={setList}
+                options={(["open", "closed"] as const).map((key) => ({
+                  key, name: LISTS[key].name, count: lists[key].length,
                 }))}
               />
-              {listas[lista].length === 0 && <p>{LISTAS[lista].vacia}</p>}
-              <div className={ESTILO_GRILLA}>
-                {listas[lista].map((campana) => (
-                  <section key={campana.id} className="flex flex-col gap-space-sm border border-primary-container bg-surface-container-lowest p-space-md">
-                    <Link href={`/campana/${campana.id}`} className="font-headline-sm text-headline-sm underline">
-                      {campana.comercio}
+              {lists[list].length === 0 && <p>{LISTS[list].empty}</p>}
+              <div className={GRID_STYLE}>
+                {lists[list].map((campaign) => (
+                  <section key={campaign.id} className="flex flex-col gap-space-sm border border-primary-container bg-surface-container-lowest p-space-md">
+                    <Link href={`/campana/${campaign.id}`} className="font-headline-sm text-headline-sm underline">
+                      {campaign.shop}
                     </Link>
-                    {campana.estado === "cancelled" ? (
+                    {campaign.status === "cancelled" ? (
                       <p>
-                        Se canceló con {mostrarAda(campana.recaudado)} de {mostrarAda(campana.meta)} recaudados
+                        Se canceló con {formatAda(campaign.raised)} de {formatAda(campaign.target)} recaudados
                         y los aportes se reembolsaron.
                       </p>
-                    ) : <p>Recaudaste {mostrarAda(campana.recaudado)} de {mostrarAda(campana.meta)}.</p>}
-                    {listaParaLiquidar(campana) && <p>El plazo venció: ya se puede liquidar desde la página de la campaña.</p>}
-                    {campana.liquidada !== null && (
-                      <p>Se liquidó el {mostrarFecha(campana.liquidada)}. Desde entonces tus clientes retiran sus créditos a medida que se habilitan.</p>
+                    ) : <p>Recaudaste {formatAda(campaign.raised)} de {formatAda(campaign.target)}.</p>}
+                    {readyToSettle(campaign) && <p>El plazo venció: ya se puede liquidar desde la página de la campaña.</p>}
+                    {campaign.settledAt !== null && (
+                      <p>Se liquidó el {formatDateTime(campaign.settledAt)}. Desde entonces tus clientes retiran sus créditos a medida que se habilitan.</p>
                     )}
                   </section>
                 ))}
               </div>
             </>
           )}
-        <Link href="/comercio/crear" className={`${ESTILO_BOTON.primario} lg:self-start`}>Crear una campaña</Link>
+        <Link href="/comercio/crear" className={`${BUTTON_STYLE.primary} lg:self-start`}>Crear una campaña</Link>
         <p>Para confirmar un canje, abrí el enlace o escaneá el código que te comparte el cliente.</p>
-      </Pagina>
+      </Page>
     </>
   );
 }

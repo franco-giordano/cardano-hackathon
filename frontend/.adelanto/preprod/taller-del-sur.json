@@ -21,11 +21,11 @@
       "outputIndex": 1
     }
   },
-  "presentacion": {
-    "comercio": "Taller del Sur",
-    "barrio": "Barracas",
-    "proposito": "Comprar herramientas para ampliar el taller de carpintería.",
-    "foto": null,
-    "fotoAlt": ""
+  "presentation": {
+    "shop": "Taller del Sur",
+    "neighborhood": "Barracas",
+    "purpose": "Comprar herramientas para ampliar el taller de carpintería.",
+    "photo": null,
+    "photoAlt": ""
   }
 }

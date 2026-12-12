@@ -1,0 +1,138 @@
+"use client";
+
+import { useEffect, useRef, useState } from "react";
+
+import {
+  adelantoApi, type AdelantoCatalog, type AdelantoSubmission, type AdelantoSignRequest, type AdelantoOperation,
+} from "@/lib/adelanto-live";
+import { useWallet, type Connection } from "./wallet-context";
+
+export function useChainCampaigns(id?: string, withWallet = false) {
+  const { state } = useWallet();
+  const address = withWallet && state.step === "connected" ? state.connection.address : undefined;
+  const params = new URLSearchParams();
+  if (id) params.set("id", id);
+  const publicUrl = `?${params}`;
+  if (address) params.set("address", address);
+  const url = `?${params}`;
+  const [revision, setRevision] = useState(0);
+  // The last answer to each request. The one asked without a wallet is kept
+  // apart from the wallet's, so a screen can show what is public while the
+  // wallet's answer loads, or when it fails.
+  const [responses, setResponses] = useState<Record<string, { data?: AdelantoCatalog; error?: string }>>({});
+  useEffect(() => {
+    const controller = new AbortController();
+    adelantoApi<AdelantoCatalog>(url, undefined, controller.signal)
+      .then((data) => setResponses((previous) => ({ ...previous, [url]: { data } })))
+      .catch((error: Error) => {
+        if (!controller.signal.aborted) {
+          setResponses((previous) => ({ ...previous, [url]: { error: error.message } }));
+        }
+      });
+    return () => controller.abort();
+  }, [url, revision]);
+  const current = responses[url] as (typeof responses)[string] | undefined;
+  return {
+    ...current,
+    loading: !current,
+    /** What the same request answered without a wallet, if it was asked. */
+    publicData: responses[publicUrl]?.data,
+    refresh: () => setRevision((previous) => previous + 1),
+  };
+}
+
+async function sign(signRequest: AdelantoSignRequest, connection: Connection) {
+  if (await connection.wallet.getNetworkId() !== signRequest.network.networkId) {
+    throw new Error(`Seleccioná ${signRequest.network.name} en tu billetera y volvé a conectar.`);
+  }
+  if (await connection.wallet.getChangeAddress() !== connection.address) {
+    throw new Error("Cambiaste de cuenta. Volvé a conectar tu billetera.");
+  }
+  const witness = await connection.wallet.signTx(signRequest.cbor, true, false);
+  return adelantoApi<AdelantoSubmission>("", { draft: signRequest.id, witness });
+}
+
+/**
+ * Asks whether a transaction is in a block until it is, for about 105
+ * seconds. A public network takes about 20 seconds per block and a devnet
+ * one, so the first question comes after 2 seconds and each wait is half as
+ * long again as the last, up to 10: 13 questions at most.
+ */
+async function waitForConfirmation(hash: string) {
+  for (let delay = 2_000, total = 0; total < 100_000; total += delay, delay = Math.min(delay * 1.5, 10_000)) {
+    await new Promise((resolve) => setTimeout(resolve, delay));
+    const status = await adelantoApi<{ status: string }>(`?tx=${hash}`).catch(() => null);
+    if (status?.status === "included") return true;
+    if (status?.status === "failed") throw new Error("La transacción entró en un bloque, pero el contrato la rechazó.");
+  }
+  return false;
+}
+
+export function useTransaction(refresh?: () => void) {
+  const { state } = useWallet();
+  const [notice, setNotice] = useState<string>();
+  const [hash, setHash] = useState<string>();
+  const [published, setPublished] = useState<string>();
+  const [redemption, setRedemption] = useState<string>();
+  const [busy, setBusy] = useState(false);
+  const inFlight = useRef(false);
+
+  /** Resolves to true once the transaction is in a block, so a caller can chain the next one. */
+  async function run(prepare: (connection: Connection) => Promise<AdelantoSignRequest>): Promise<boolean> {
+    if (inFlight.current) return false;
+    if (state.step !== "connected") {
+      setNotice("Conectá tu billetera para continuar.");
+      return false;
+    }
+    inFlight.current = true;
+    setBusy(true);
+    setHash(undefined);
+    setPublished(undefined);
+    setRedemption(undefined);
+    setNotice("Preparando la transacción…");
+    try {
+      const signRequest = await prepare(state.connection);
+      setNotice("Confirmá la firma en tu billetera…");
+      const submission = await sign(signRequest, state.connection);
+      if (submission.status === "awaiting-merchant") {
+        setRedemption(signRequest.id);
+        setNotice("Firmaste el canje. Compartí el enlace con el comercio para que lo confirme.");
+        return false;
+      }
+      setHash(submission.hash);
+      setNotice("Transacción enviada. Esperando confirmación…");
+      const included = await waitForConfirmation(submission.hash);
+      setNotice(included ? "Confirmada en Cardano." : "Enviada a Cardano. La confirmación sigue pendiente.");
+      if (included) setPublished(submission.campaign);
+      refresh?.();
+      return included;
+    } catch (error) {
+      const failure = error as { message?: string; info?: string; code?: number };
+      setNotice(failure.code === 2 ? "Se canceló la firma en la billetera." :
+        failure.info || failure.message || "No se pudo completar la transacción.");
+      return false;
+    } finally {
+      inFlight.current = false;
+      setBusy(false);
+    }
+  }
+
+  return {
+    notice, hash, redemption, published, busy,
+    start: (id: string, operation: AdelantoOperation, extra: { amount?: string; vesting?: string } = {}) =>
+      run(({ address }) => adelantoApi("", { id, operation, address, ...extra })),
+    publish: (fields: Record<string, string>) =>
+      run(({ address }) => adelantoApi("", { ...fields, operation: "open", address })),
+    accept: (signRequest: AdelantoSignRequest) => run(async () => signRequest),
+  };
+}
+
+export function TransactionStatus({ notice, hash }: { notice?: string; hash?: string }) {
+  if (!notice && !hash) return null;
+  return (
+    <div role="status" className="break-all font-body-sm text-body-sm text-primary">
+      {notice}
+      {hash && <p className="mt-space-xs font-mono text-xs">{hash}</p>}
+    </div>
+  );
+}

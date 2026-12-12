@@ -2,52 +2,52 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 
-import { BotonVerificar } from "@/components/boton-verificar";
-import { Encabezado, Etiqueta, Pagina } from "@/components/encabezado";
-import { Icono } from "@/components/icono";
-import { Chequeos } from "@/components/reputacion";
-import { buscarCampana, MI_COMERCIO } from "@/lib/campanas";
-import { ESTILO_TITULO } from "@/lib/estilos";
-import { porcentaje } from "@/lib/formato";
+import { VerifyButton } from "@/components/verify-button";
+import { Header, Tag, Page } from "@/components/header";
+import { Icon } from "@/components/icon";
+import { CheckList } from "@/components/reputation";
+import { findCampaign, MY_SHOP } from "@/lib/campaigns";
+import { TITLE_STYLE } from "@/lib/styles";
+import { formatPercent } from "@/lib/format";
 import {
-  alcanza,
-  EXTRA_MINIMO_BPS,
-  faltantes,
-  GRUPOS,
-  nivelDe,
-  NIVELES,
-  NOMBRE_NIVEL,
-} from "@/lib/reputacion";
+  reaches,
+  MIN_EXTRA_BPS,
+  missingChecks,
+  CHECK_GROUPS,
+  levelOf,
+  LEVELS,
+  LEVEL_NAME,
+} from "@/lib/reputation";
 
 export const metadata: Metadata = { title: "Verificación" };
 
 // The checks the shop completes itself; the rest are earned over time.
-const COMPLETABLES = new Set(GRUPOS[0].chequeos.map((chequeo) => chequeo.clave));
-const TITULOS = new Map(
-  GRUPOS.flatMap((grupo) => grupo.chequeos).map((c) => [c.clave, c.titulo]),
+const SELF_SERVICE = new Set(CHECK_GROUPS[0].checks.map((check) => check.key));
+const TITLES = new Map(
+  CHECK_GROUPS.flatMap((group) => group.checks).map((c) => [c.key, c.title]),
 );
 
-export default function Verificacion() {
-  const campana = buscarCampana(MI_COMERCIO);
-  if (!campana) notFound();
+export default function Verification() {
+  const campaign = findCampaign(MY_SHOP);
+  if (!campaign) notFound();
 
-  const hechas = campana.verificaciones;
-  const nivel = nivelDe(hechas);
+  const passed = campaign.checks;
+  const level = levelOf(passed);
 
   return (
     <>
-      <Encabezado derecha={<Etiqueta>{campana.comercio}</Etiqueta>} />
-      <Pagina>
+      <Header right={<Tag>{campaign.shop}</Tag>} />
+      <Page>
         <Link
           href="/comercio"
           className="flex items-center gap-space-xs self-start font-label-md text-label-md text-primary-container"
         >
-          <Icono nombre="volver" className="h-4 w-4" />
+          <Icon name="back" className="h-4 w-4" />
           Tu comercio
         </Link>
 
         <section className="flex flex-col gap-space-sm">
-          <h1 className={ESTILO_TITULO}>
+          <h1 className={TITLE_STYLE}>
             Tu reputación
           </h1>
           <p className="text-on-surface-variant">
@@ -60,32 +60,32 @@ export default function Verificacion() {
           aria-label="Niveles"
           className="flex flex-col border border-primary-container bg-surface-container-lowest"
         >
-          {NIVELES.map((escalon) => {
-            const actual = escalon === nivel;
-            const falta = faltantes(escalon, hechas).length;
+          {LEVELS.map((step) => {
+            const current = step === level;
+            const missing = missingChecks(step, passed).length;
             return (
               <div
-                key={escalon}
+                key={step}
                 className={`flex flex-col gap-space-xs border-b border-primary-container p-space-md last:border-b-0 ${
-                  actual ? "bg-secondary-container text-on-secondary-fixed" : ""
+                  current ? "bg-secondary-container text-on-secondary-fixed" : ""
                 }`}
               >
                 <div className="flex items-baseline justify-between gap-space-sm">
                   <h2 className="font-headline-sm text-headline-sm">
-                    {NOMBRE_NIVEL[escalon]}
+                    {LEVEL_NAME[step]}
                   </h2>
                   <span className="shrink-0 font-label-md text-label-md">
-                    {actual
+                    {current
                       ? "Tu nivel"
-                      : alcanza(nivel, escalon)
+                      : reaches(level, step)
                         ? "Ya lo pasaste"
-                        : falta === 1
+                        : missing === 1
                           ? "Te falta 1 paso"
-                          : `Te faltan ${falta} pasos`}
+                          : `Te faltan ${missing} pasos`}
                   </span>
                 </div>
                 <p className="font-body-sm text-body-sm tabular-nums">
-                  Tenés que dar al menos {porcentaje(EXTRA_MINIMO_BPS[escalon])} % de extra
+                  Tenés que dar al menos {formatPercent(MIN_EXTRA_BPS[step])} % de extra
                 </p>
               </div>
             );
@@ -96,17 +96,17 @@ export default function Verificacion() {
           <h2 className="border-b border-primary-container pb-space-xs font-headline-sm text-headline-sm text-primary">
             Tus verificaciones
           </h2>
-          <Chequeos
-            hechas={hechas}
-            conDetalle
-            pendiente={(clave) =>
-              COMPLETABLES.has(clave) ? (
-                <BotonVerificar titulo={TITULOS.get(clave) ?? ""} />
+          <CheckList
+            passed={passed}
+            withDetail
+            pending={(key) =>
+              SELF_SERVICE.has(key) ? (
+                <VerifyButton title={TITLES.get(key) ?? ""} />
               ) : null
             }
           />
         </section>
-      </Pagina>
+      </Page>
     </>
   );
 }

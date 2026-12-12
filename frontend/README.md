@@ -1,132 +1,137 @@
-# Frontend de Adelanto
+# Adelanto frontend
 
-Next.js y MeshJS. La web lee el estado de las campañas, los recibos y los
-saldos desde Cardano. Next.js prepara las transacciones con la biblioteca
-off-chain, la billetera CIP-30 firma en el navegador y el servidor envía la
-transacción al indexador configurado. Las pantallas muestran ADA y créditos.
+Next.js and MeshJS. The web app reads campaign state, receipts and balances
+from Cardano. Next.js prepares transactions with the off-chain library, the
+CIP-30 wallet signs in the browser and the server submits the transaction to
+the configured indexer. The screens show ADA and credits.
 
-## Probar con Yaci DevKit
+## Try it with Yaci DevKit
 
-Desde la raíz del repositorio, usá una terminal para levantar el devnet.
+From the repository root, use one terminal to start the devnet.
 
 ```sh
 just build-on-chain
 just -f devnet/Justfile dev
 ```
 
-Cuando Yaci Store esté listo, usá otra terminal para abrir las campañas de ejemplo y arrancar Next.js.
+Once Yaci Store is ready, use another terminal to open the sample campaigns and start Next.js.
 
 ```sh
 just -f frontend/Justfile seed
 just frontend
 ```
 
-Abrí [Adelanto](http://localhost:3000) y conectá **Yaci DevKit**. Si necesitás
-fondos, abrí la [billetera del devnet](http://localhost:10000/wallet) y cargá
-ADA de prueba en dos operaciones, por ejemplo 100 ADA y 10 ADA. Así tenés
-UTxOs separados para pagar y dejar colateral. El SDK CIP-30 que incluye Yaci
-usa la cuenta activa de esa billetera. Volvé a conectar después de cambiar de
-cuenta.
+Open [Adelanto](http://localhost:3000) and connect **Yaci DevKit**. If you
+need funds, open the [devnet wallet](http://localhost:10000/wallet) and top up
+test ADA in two operations, for example 100 ADA and 10 ADA. That gives you
+separate UTxOs to pay with and to leave as collateral. The CIP-30 SDK bundled
+with Yaci uses that wallet's active account. Reconnect after switching
+accounts.
 
-`seed` abre las campañas de [`seed/campanas.json`](seed/campanas.json). Cada
-entrada tiene el `id` de la campaña, lo que la web muestra del comercio
-(`presentacion`), los términos de la apertura (`terms`, con montos en ADA) y
-lo que aporta un comprador de prueba apenas abre (`contributedAda`). Para
-sumar o cambiar campañas, editá el archivo y corré `seed` de nuevo. Las que
-ya están abiertas en la cadena no se vuelven a abrir. Solo se actualiza su
-`presentacion`.
+`seed` opens the campaigns in [`seed/campaigns.json`](seed/campaigns.json).
+Each entry has the campaign `id`, what the web app shows about the shop
+(`presentation`), the opening terms (`terms`, with amounts in ADA) and what a
+test buyer contributes right after opening (`contributedAda`). To add or
+change campaigns, edit the file and run `seed` again. Campaigns already open
+on chain are not opened again. Only their `presentation` is updated.
 
-**Café Lo de Marta** abre durante un día en la cadena local, y **Heladería
-Don Tito** cierra a la media hora, para probar la liquidación sin esperar.
-**Pizzería La Nonna** ya alcanzó su máximo de aportes. Comprá créditos
-y revisá el recibo en **Mis créditos** después de la confirmación. También
-podés publicar una campaña desde **Tu comercio**. En el devnet, la plataforma
-de prueba prepara y aprueba esa apertura con una billetera efímera. La
-billetera del comercio firma la misma transacción antes de que se envíe.
+**Café Lo de Marta** stays open for one day on the local chain, and
+**Heladería Don Tito** closes after half an hour, to try settlement without
+waiting. **Pizzería La Nonna** has already reached its contribution cap. Buy
+credits and check the receipt in **Mis créditos** (My credits) after
+confirmation. You can also publish a campaign from **Tu comercio** (Your
+shop). On the devnet, the test platform prepares and approves that opening
+with an ephemeral wallet. The shop's wallet signs the same transaction before
+it is submitted.
 
-Con la billetera conectada, la página de la campaña muestra en **Tu aporte**
-cuánto pusiste, un gráfico de los créditos que vas a tener habilitados al
-final de cada día y a qué ritmo llegan. Si aportaste más de una vez, todo se
-suma. Las fechas son estimadas hasta que la campaña se liquida.
+With the wallet connected, the campaign page shows in **Tu aporte** (Your
+contribution) how much you put in, a chart of the credits you will have
+vested at the end of each day, and the pace at which they arrive. If you
+contributed more than once, everything is added up. The dates are estimates
+until the campaign is settled.
 
-Los créditos se habilitan de a poco, con vesting lineal: nada al liquidarse
-la campaña, todo al final del plazo y una línea recta entre los dos. Al crear
-una campaña, el comercio elige durante cuántas semanas. En el seed, cada
-campaña lo indica en `vestingDurationSeconds` y `vestingDelaySeconds`. Cuatro
-duran 8 o 24 semanas. **Café Lo de Marta** y **Heladería Don Tito** habilitan
-todo en segundos, para probar el retiro sin esperar: en ellas el gráfico sube
-en un solo día. Esta versión de los contratos cambia el formato de las
-campañas. Las que abriste con la anterior no aparecen en la web: empezá con
-un devnet nuevo y corré `seed` otra vez.
+Credits vest gradually, with linear vesting: nothing when the campaign is
+settled, everything at the end of the period and a straight line in between.
+When creating a campaign, the shop chooses how many weeks it lasts. In the
+seed, each campaign sets it in `vestingDurationSeconds` and
+`vestingDelaySeconds`. Four last 8 or 24 weeks. **Café Lo de Marta** and
+**Heladería Don Tito** vest everything within seconds, to try claiming
+without waiting: for them the chart rises in a single day. This version of
+the contracts changes the campaign format. Campaigns you opened with the
+previous one do not show up in the web app: start a fresh devnet and run
+`seed` again.
 
-Al cerrar el plazo, **Liquidar campaña** libera lo recaudado al comercio y
-deja los créditos de cada aporte bloqueados en el contrato de vesting. La
-campaña pasa entonces a **Cerradas**, en **Explorar** y en **Tu comercio**,
-junto con las canceladas.
-**Mis créditos** resume cada campaña en pocas líneas: cuánto aportaste en
-total, cuánto falta retirar y cuánto podés retirar ya. **Retirar** lleva a tu
-billetera lo habilitado hasta ese momento y la firma quien aportó. Si
-aportaste más de una vez, pide una firma por cada aporte, porque cada uno
-tiene su propia salida de vesting. Con
-los créditos en la billetera, el cliente firma el canje y comparte su QR o enlace
-con el comercio para la segunda firma. El enlace dura hasta el vencimiento
-de la transacción. La cancelación y el reembolso atómico requieren a la
-plataforma y se ejecutan desde la [CLI](../off-chain/README.md).
+When the deadline passes, **Liquidar campaña** (Settle campaign) releases
+the funds raised to the shop and leaves each contribution's credits locked
+in the vesting contract. The campaign then moves to **Cerradas** (Closed), in
+**Explorar** (Explore) and in **Tu comercio**, together with the cancelled
+ones.
+**Mis créditos** summarizes each campaign in a few lines: how much you
+contributed in total, how much is left to claim and how much you can claim
+now. **Retirar** (Claim) moves what has vested so far to your wallet and is
+signed by the contributor. If you contributed more than once, it asks for one
+signature per contribution, because each one has its own vesting output. With
+the credits in the wallet, the customer signs the redemption and shares its
+QR code or link with the shop for the second signature. The link lasts until
+the transaction expires. Cancellation and the atomic refund require the
+platform and are run from the [CLI](../off-chain/README.md).
 
-## Usar Preview o Preprod
+## Use Preview or Preprod
 
-Con los endpoints locales en blanco, configurá `CARDANO_NETWORK` y
-`DEMETER_API_KEY` según la [guía off-chain](../off-chain/README.md). Guardá la clave en `frontend/.env.local` o en el entorno del servidor. Conectá una billetera con fondos en la misma
-red que el indexador.
+With the local endpoints blank, set `CARDANO_NETWORK` and `DEMETER_API_KEY`
+as described in the [off-chain guide](../off-chain/README.md). Store the key in `frontend/.env.local` or in the server environment. Connect a funded wallet on the same
+network as the indexer.
 
-La plataforma abre la campaña con la CLI y coloca el JSON público que generó
-`prepare` en `frontend/.adelanto/preview/<id>.json` o
-`frontend/.adelanto/preprod/<id>.json`, según la red. El nombre del archivo
-se usa en la URL. La campaña aparece cuando el indexador encuentra su estado
-en cadena. Se puede acompañar el despliegue con un objeto
-`{ "deployment": ..., "presentacion": ... }` cuyos campos de presentación
-son `comercio`, `barrio`, `proposito`, `foto` y `fotoAlt`.
+The platform opens the campaign with the CLI and places the public JSON
+generated by `prepare` in `frontend/.adelanto/preview/<id>.json` or
+`frontend/.adelanto/preprod/<id>.json`, depending on the network. The file
+name is used in the URL. The campaign appears once the indexer finds its
+on-chain state. The deployment can come with an object
+`{ "deployment": ..., "presentation": ... }` whose presentation fields are
+`shop`, `neighborhood`, `purpose`, `photo` and `photoAlt`.
 
-## Caché de las lecturas
+## Read cache
 
-En una red pública, cada consulta al indexador gasta la cuota de una sola
-`DEMETER_API_KEY`, la misma para todos los visitantes. Por eso el servidor
-guarda en memoria lo que lee de la cadena, con `"use cache"` de Next.js, y
-todos los visitantes comparten la respuesta.
+On a public network, every indexer query spends the quota of a single
+`DEMETER_API_KEY`, shared by all visitors. That is why the server keeps what
+it reads from the chain in memory, with Next.js `"use cache"`, and all
+visitors share the response.
 
-| Dato | Se comparte por | Se guarda |
+| Data | Shared per | Kept for |
 | --- | --- | --- |
-| Red y hora de la cadena | red | 5 s |
-| Estado de la campaña | campaña | 20 s |
-| Recibos y salidas de vesting | campaña | 20 s |
-| Saldo de créditos | campaña y dirección | 20 s |
+| Network and chain time | network | 5 s |
+| Campaign state | campaign | 20 s |
+| Receipts and vesting outputs | campaign | 20 s |
+| Credit balance | campaign and address | 20 s |
 
-Cuando una transacción enviada desde la web entra en un bloque, lo guardado
-de su campaña se descarta en el momento. Quien aportó ve el cambio apenas se
-confirma. Los demás lo ven, como mucho, 20 segundos después. Preparar y
-enviar una transacción nunca usan el caché: leen la cadena en el momento.
+When a transaction submitted from the web app makes it into a block, what was
+cached for its campaign is discarded right away. The contributor sees the
+change as soon as it is confirmed. Everyone else sees it at most 20 seconds
+later. Preparing and submitting a transaction never use the cache: they read
+the chain at that moment.
 
-El caché vive en la memoria del proceso. Sirve con un solo servidor, que es
-lo que ya necesita `frontend/.adelanto/`. Con varias instancias cada una
-tendría el suyo y habría que configurar otro `cacheHandlers` en Next.js.
+The cache lives in the process memory. It works with a single server, which
+is what `frontend/.adelanto/` already requires. With several instances, each
+would have its own and another `cacheHandlers` would have to be configured in
+Next.js.
 
-En `next dev`, Next.js responde una vez más con lo guardado cuando ya venció
-y lo renueva por detrás, así que la primera recarga después de un rato puede
-mostrar datos viejos. `next start` espera la lectura nueva.
+In `next dev`, Next.js answers once more with the cached value after it
+expires and refreshes it in the background, so the first reload after a
+while may show stale data. `next start` waits for the fresh read.
 
-Para ver cuánto le cuesta cada pedido al indexador, arrancá el servidor con
-`ADELANTO_MEDIR=1`. Registra cada consulta que sale hacia el indexador y,
-al terminar cada pedido a `/api/adelanto`, cuántas hizo.
+To see how much each request costs the indexer, start the server with
+`ADELANTO_MEASURE=1`. It logs every query sent to the indexer and, at the end
+of each request to `/api/adelanto`, how many it made.
 
 ```sh
-ADELANTO_MEDIR=1 npm run start
+ADELANTO_MEASURE=1 npm run start
 ```
 
-## Tareas
+## Tasks
 
-| Tarea | Resultado |
+| Task | Result |
 | --- | --- |
-| `just frontend` | Construye la biblioteca off-chain y arranca Next.js |
-| `just -f frontend/Justfile seed` | Abre en el devnet las campañas de `seed/campanas.json` |
-| `just -f frontend/Justfile test` | Ejecuta TypeScript y ESLint |
-| `just -f frontend/Justfile build` | Compila el frontend de producción |
+| `just frontend` | Builds the off-chain library and starts Next.js |
+| `just -f frontend/Justfile seed` | Opens the campaigns in `seed/campaigns.json` on the devnet |
+| `just -f frontend/Justfile test` | Runs TypeScript and ESLint |
+| `just -f frontend/Justfile build` | Builds the production frontend |

@@ -1,0 +1,116 @@
+[
+  {
+    "id": "cafe-lo-de-marta",
+    "presentation": {
+      "shop": "Café Lo de Marta",
+      "neighborhood": "Palermo",
+      "purpose": "Para comprar una máquina de espresso nueva",
+      "photo": "/shops/cafe-lo-de-marta.jpg",
+      "photoAlt": "El salón de Café Lo de Marta, con la barra de madera y las medialunas"
+    },
+    "terms": {
+      "targetAda": 100,
+      "capAda": null,
+      "bonusBps": 2500,
+      "closesInHours": 24,
+      "vestingDurationSeconds": 30,
+      "vestingDelaySeconds": 0
+    },
+    "contributedAda": 40
+  },
+  {
+    "id": "panaderia-la-espiga",
+    "presentation": {
+      "shop": "Panadería La Espiga",
+      "neighborhood": "Villa Crespo",
+      "purpose": "Para cambiar el horno por uno que gaste menos gas y sume una segunda tanda de pan a la tarde",
+      "photo": "/shops/panaderia-la-espiga.jpg",
+      "photoAlt": "El mostrador de Panadería La Espiga, lleno de pan y facturas"
+    },
+    "terms": {
+      "targetAda": 350,
+      "capAda": null,
+      "bonusBps": 3000,
+      "closesInHours": 504,
+      "vestingDurationSeconds": 4838400,
+      "vestingDelaySeconds": 0
+    },
+    "contributedAda": 82
+  },
+  {
+    "id": "gimnasio-barrio-fuerte",
+    "presentation": {
+      "shop": "Gimnasio Barrio Fuerte",
+      "neighborhood": "Chacarita",
+      "purpose": "Para renovar las máquinas",
+      "photo": "/shops/gimnasio-barrio-fuerte.jpg",
+      "photoAlt": "La sala de pesas de Gimnasio Barrio Fuerte"
+    },
+    "terms": {
+      "targetAda": 500,
+      "capAda": null,
+      "bonusBps": 1500,
+      "closesInHours": 720,
+      "vestingDurationSeconds": 14515200,
+      "vestingDelaySeconds": 0
+    },
+    "contributedAda": 320
+  },
+  {
+    "id": "libreria-el-gato-negro",
+    "presentation": {
+      "shop": "Librería El Gato Negro",
+      "neighborhood": "Almagro",
+      "purpose": "Para ampliar el local",
+      "photo": "/shops/libreria-el-gato-negro.jpg",
+      "photoAlt": "Las estanterías de Librería El Gato Negro, del piso al techo"
+    },
+    "terms": {
+      "targetAda": 150,
+      "capAda": null,
+      "bonusBps": 2500,
+      "closesInHours": 168,
+      "vestingDurationSeconds": 4838400,
+      "vestingDelaySeconds": 0
+    },
+    "contributedAda": 135
+  },
+  {
+    "id": "pizzeria-la-nonna",
+    "presentation": {
+      "shop": "Pizzería La Nonna",
+      "neighborhood": "Boedo",
+      "purpose": "Para sumar un horno a leña",
+      "photo": "/shops/pizzeria-la-nonna.jpg",
+      "photoAlt": "El pizzero de Pizzería La Nonna saca una pizza del horno a leña, junto al mostrador de mármol"
+    },
+    "terms": {
+      "targetAda": 200,
+      "capAda": 200,
+      "bonusBps": 2500,
+      "closesInHours": 336,
+      "vestingDurationSeconds": 4838400,
+      "vestingDelaySeconds": 0
+    },
+    "contributedAda": 200
+  },
+  {
+    "id": "heladeria-don-tito",
+    "presentation": {
+      "shop": "Heladería Don Tito",
+      "neighborhood": "Caballito",
+      "purpose": "Para una cámara de frío más grande",
+      "photo": "/shops/heladeria-don-tito.jpg",
+      "photoAlt": "El mostrador de Heladería Don Tito, donde sirven un cucurucho a un abuelo y su nieta"
+    },
+    "terms": {
+      "targetAda": 180,
+      "capAda": null,
+      "bonusBps": 2000,
+      "closesInHours": 0.5,
+      "vestingDurationSeconds": 120,
+      "vestingDelaySeconds": 0
+    },
+    "contributedAda": 61
+  }
+]

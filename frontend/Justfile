@@ -28,11 +28,11 @@ test: _install
 dev: _install
     npm run dev
 
-# Open the campaigns of seed/campanas.json on a running Yaci devnet. Run it
+# Open the campaigns of seed/campaigns.json on a running Yaci devnet. Run it
 # again after editing the file: campaigns already open are kept, and only what
 # the web shows about each shop is refreshed.
 seed:
-    @just -f ../off-chain/Justfile adelanto demo web ../frontend/seed/campanas.json ../frontend/.adelanto/devnet
+    @just -f ../off-chain/Justfile adelanto demo web ../frontend/seed/campaigns.json ../frontend/.adelanto/devnet
 
 clean:
     @rm -rf node_modules .next

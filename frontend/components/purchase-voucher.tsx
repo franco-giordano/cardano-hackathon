@@ -4,29 +4,29 @@ import { useState } from "react";
 import { creditsFor } from "cardano-hackathon-off-chain/math";
 
 import {
-  adaEntera, describirRitmo, duracion, FECHAS_ESTIMADAS, leerUnidades, mostrarAda, mostrarCreditos,
-  type CampanaEnRed,
+  adaToLovelace, describePace, scheduleLength, ESTIMATED_DATES_NOTE, parseUnits, formatAda, formatCredits,
+  type ChainCampaign,
 } from "@/lib/adelanto-live";
-import { porcentaje } from "@/lib/formato";
-import { EstadoTransaccion, useTransaccion } from "./adelanto-en-red";
+import { formatPercent } from "@/lib/format";
+import { TransactionStatus, useTransaction } from "./chain-hooks";
 
-const MONTOS_RAPIDOS = [5n, 10n, 20n];
+const QUICK_AMOUNTS = [5n, 10n, 20n];
 
 /**
  * The purchase voucher, on the yellow duplicate sheet: type what you put in,
  * read what you get and how it reaches you. The numbers come from the
  * arithmetic the contract checks.
  */
-export function ValeCompra({ campana, actualizar }: { campana: CampanaEnRed; actualizar: () => void }) {
-  const [monto, setMonto] = useState("10");
-  const compra = useTransaccion(actualizar);
-  const principal = leerUnidades(monto);
-  const extra = BigInt(campana.tasaBps);
-  const creditos = creditsFor(principal, { num: 10_000n + extra, den: 10_000n });
-  const durante = duracion(campana.liberacion);
+export function PurchaseVoucher({ campaign, refresh }: { campaign: ChainCampaign; refresh: () => void }) {
+  const [amountText, setAmountText] = useState("10");
+  const purchase = useTransaction(refresh);
+  const principal = parseUnits(amountText);
+  const extra = BigInt(campaign.bonusBps);
+  const credits = creditsFor(principal, { num: 10_000n + extra, den: 10_000n });
+  const duration = scheduleLength(campaign.vesting);
 
-  function comprar() {
-    if (principal > 0n) void compra.iniciar(campana.id, "contribute", { amount: principal.toString() });
+  function buy() {
+    if (principal > 0n) void purchase.start(campaign.id, "contribute", { amount: principal.toString() });
   }
 
   return (
@@ -36,7 +36,7 @@ export function ValeCompra({ campana, actualizar }: { campana: CampanaEnRed; act
     >
       <div className="flex flex-col gap-space-sm">
         <label
-          htmlFor="monto"
+          htmlFor="amount"
           className="font-label-lg text-label-lg text-on-secondary-fixed"
         >
           Ponés
@@ -46,30 +46,30 @@ export function ValeCompra({ campana, actualizar }: { campana: CampanaEnRed; act
             ADA
           </span>
           <input
-            id="monto"
+            id="amount"
             inputMode="decimal"
             autoComplete="off"
-            value={monto}
-            disabled={compra.ocupado}
-            onChange={(e) => setMonto(e.target.value)}
+            value={amountText}
+            disabled={purchase.busy}
+            onChange={(e) => setAmountText(e.target.value)}
             className="min-h-[48px] w-full border border-primary-container bg-surface pr-space-md pl-20 font-headline-md text-headline-md text-primary tabular-nums"
           />
         </div>
         <div className="grid grid-cols-3 gap-space-sm pt-space-xs">
-          {MONTOS_RAPIDOS.map((rapido) => (
+          {QUICK_AMOUNTS.map((quick) => (
             <button
-              key={rapido.toString()}
+              key={quick.toString()}
               type="button"
-              aria-pressed={principal === adaEntera(rapido)}
-              disabled={compra.ocupado}
-              onClick={() => setMonto(rapido.toString())}
+              aria-pressed={principal === adaToLovelace(quick)}
+              disabled={purchase.busy}
+              onClick={() => setAmountText(quick.toString())}
               className={`min-h-[48px] border-2 border-primary-container font-label-md text-label-md tabular-nums transition-colors ${
-                principal === adaEntera(rapido)
+                principal === adaToLovelace(quick)
                   ? "bg-primary-container text-on-primary"
                   : "bg-surface text-primary-container hover:bg-primary-container hover:text-on-primary"
               }`}
             >
-              {mostrarAda(adaEntera(rapido))}
+              {formatAda(adaToLovelace(quick))}
             </button>
           ))}
         </div>
@@ -81,10 +81,10 @@ export function ValeCompra({ campana, actualizar }: { campana: CampanaEnRed; act
       >
         <span className="font-label-lg text-label-lg text-on-secondary-fixed">Recibís</span>
         <span className="font-display-lg text-display-lg text-stamp-red tabular-nums">
-          {mostrarCreditos(creditos)}
+          {formatCredits(credits)}
         </span>
         <p className="font-body-sm text-body-sm text-on-secondary-fixed">
-          en créditos para gastar en el local, un {porcentaje(extra)} % más
+          en créditos para gastar en el local, un {formatPercent(extra)} % más
           por pagar antes
         </p>
       </div>
@@ -94,25 +94,25 @@ export function ValeCompra({ campana, actualizar }: { campana: CampanaEnRed; act
           schedule counts from its close. */}
       <div className="flex flex-col gap-space-xs text-on-secondary-fixed">
         <span className="font-label-lg text-label-lg">
-          {durante ? `Te llegan de a poco, durante ${durante}` : "Te llegan todos el mismo día"}
+          {duration ? `Te llegan de a poco, durante ${duration}` : "Te llegan todos el mismo día"}
         </span>
-        <p className="font-body-sm text-body-sm tabular-nums">{describirRitmo(creditos, campana.liberacion, 2)}</p>
-        <p className="font-body-sm text-body-sm">{FECHAS_ESTIMADAS}</p>
+        <p className="font-body-sm text-body-sm tabular-nums">{describePace(credits, campaign.vesting, 2)}</p>
+        <p className="font-body-sm text-body-sm">{ESTIMATED_DATES_NOTE}</p>
         <p className="font-body-sm text-body-sm">
-          La compra incluye {mostrarAda(campana.depositoRecibo)} de depósito por el recibo, más la comisión de red.
+          La compra incluye {formatAda(campaign.receiptDeposit)} de depósito por el recibo, más la comisión de red.
           Recuperás el depósito al retirar todos tus créditos o si la plataforma cancela la campaña.
         </p>
       </div>
 
       <button
         type="button"
-        onClick={comprar}
-        disabled={principal === 0n || compra.ocupado}
+        onClick={buy}
+        disabled={principal === 0n || purchase.busy}
         className="mt-space-xs min-h-[48px] w-full border-2 border-primary-container bg-primary-container font-label-lg text-label-lg text-on-primary transition-colors hover:border-primary hover:bg-primary disabled:opacity-50"
       >
         Comprar créditos
       </button>
-      <EstadoTransaccion aviso={compra.aviso} hash={compra.hash} />
+      <TransactionStatus notice={purchase.notice} hash={purchase.hash} />
     </section>
   );
 }

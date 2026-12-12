@@ -7,7 +7,7 @@ const MAX_BONUS = 5000n;
 function campaign(changes: Partial<SeedCampaign> = {}, terms: Partial<SeedCampaign["terms"]> = {}): SeedCampaign {
   return {
     id: "cafe-lo-de-marta",
-    presentacion: { comercio: "Café Lo de Marta" },
+    presentation: { shop: "Café Lo de Marta" },
     contributedAda: 40,
     ...changes,
     terms: {
@@ -56,7 +56,7 @@ describe("demo seed", () => {
     ["something that is not a list", { id: "cafe" }],
     ["an id the web cannot route", [campaign({ id: "Café" })]],
     ["a repeated id", [campaign(), campaign()]],
-    ["no presentation", [{ ...campaign(), presentacion: undefined }]],
+    ["no presentation", [{ ...campaign(), presentation: undefined }]],
     ["no terms", [{ ...campaign(), terms: undefined }]],
     ["a zero target", [campaign({}, { targetAda: 0 })]],
     ["a target that is not a number", [campaign({}, { targetAda: "100" as unknown as number })]],

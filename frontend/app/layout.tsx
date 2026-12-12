@@ -1,7 +1,7 @@
 import type { Metadata, Viewport } from "next";
 import { Bricolage_Grotesque, Open_Sans } from "next/font/google";
 
-import { BilleteraProvider } from "@/components/billetera-contexto";
+import { WalletProvider } from "@/components/wallet-context";
 import "./globals.css";
 
 const bricolage = Bricolage_Grotesque({
@@ -28,7 +28,7 @@ export default function RootLayout({ children }: LayoutProps<"/">) {
   return (
     <html lang="es-AR" className={`${bricolage.variable} ${openSans.variable} antialiased`}>
       <body className="flex min-h-screen flex-col bg-surface font-body-md text-body-md text-on-surface">
-        <BilleteraProvider>{children}</BilleteraProvider>
+        <WalletProvider>{children}</WalletProvider>
       </body>
     </html>
   );
