@@ -2,16 +2,15 @@ import { describe, expect, it } from "vitest";
 
 import {
   bonusBps,
+  BPS,
   creditsFor,
   failedRefund,
   linearVested,
+  paymentFor,
   paymentStep,
   protocolFee,
   type Rate,
   merchantPayout,
-  scheduleEnd,
-  scheduleStart,
-  unlockedAt,
 } from "./math.js";
 import { vestedQuantity } from "@contracts-library/meshjs";
 
@@ -113,80 +112,28 @@ describe("linear vesting", () => {
   });
 });
 
-describe("what a schedule has unlocked", () => {
-  const SETTLED = 1_800_000_000_000;
-  const DAY = 86_400_000;
-  const weekly = { kind: "installments" as const, firstAt: SETTLED, intervalMs: 7 * DAY, installments: 2 };
-
-  it("gives Lucía half of her 50 credits at settlement and the rest a week later", () => {
-    expect(unlockedAt(50_000_000n, weekly, SETTLED - 1)).toBe(0n);
-    expect(unlockedAt(50_000_000n, weekly, SETTLED)).toBe(25_000_000n);
-    expect(unlockedAt(50_000_000n, weekly, SETTLED + 7 * DAY - 1)).toBe(25_000_000n);
-    expect(unlockedAt(50_000_000n, weekly, SETTLED + 7 * DAY)).toBe(50_000_000n);
-    expect(scheduleStart(weekly)).toBe(SETTLED);
-    expect(scheduleEnd(weekly)).toBe(SETTLED + 7 * DAY);
+describe("payment behind some credits", () => {
+  it("reads Lucía's 40 back from her 50 credits", () => {
+    expect(paymentFor(50n, MARTA)).toBe(40n);
+    expect(paymentFor(0n, MARTA)).toBe(0n);
   });
 
-  it("lets the last installment absorb the rounding", () => {
-    const thirds = { ...weekly, installments: 3 };
-    expect([0, 1, 2].map((k) => unlockedAt(100n, thirds, SETTLED + k * 7 * DAY))).toEqual([33n, 66n, 100n]);
+  it("reads back a payment whose credits were floored", () => {
+    expect(paymentFor(creditsFor(7n, MARTA), MARTA)).toBe(7n); // 8 credits, from 8.75
   });
 
-  it("follows a linear schedule from its start to its end", () => {
-    const linear = { kind: "linear" as const, start: SETTLED, end: SETTLED + 10 * DAY };
-    expect(unlockedAt(100n, linear, SETTLED + 3 * DAY)).toBe(30n);
-    expect(scheduleStart(linear)).toBe(SETTLED);
-    expect(scheduleEnd(linear)).toBe(SETTLED + 10 * DAY);
-  });
-
-  it("rejects installments the campaign validator would not open", () => {
-    expect(() => unlockedAt(-1n, weekly, SETTLED)).toThrow(RangeError);
-    expect(() => unlockedAt(1n, { ...weekly, installments: 0 }, SETTLED)).toThrow(RangeError);
-    expect(() => unlockedAt(1n, { ...weekly, installments: 1.5 }, SETTLED)).toThrow(RangeError);
-    expect(() => unlockedAt(1n, { ...weekly, intervalMs: 0 }, SETTLED)).toThrow(RangeError);
-  });
-
-  it("unlocks what the validator lets a delivery claim at any moment", () => {
-    // The Deliver rule of on-chain/lib/campaign/rules.ak, for a transaction
-    // whose validity starts at `lower`, on a receipt worth `face`.
-    function claimedOnChain(
-      face: bigint, firstAt: bigint, interval: bigint, installments: bigint, lower: bigint,
-    ): bigint {
-      if (lower < firstAt) return 0n;
-      const elapsed = 1n + (lower - firstAt) / interval;
-      return (face * (elapsed < installments ? elapsed : installments)) / installments;
-    }
-
+  it("is exact for any payment at a bonus of zero or more", () => {
     const next = random(7);
     for (let i = 0; i < 500; i++) {
-      const face = next(10n ** 12n);
-      const schedule = {
-        kind: "installments" as const, firstAt: SETTLED + Number(next(10n ** 9n)),
-        intervalMs: Number(next(10n ** 9n)) + 1, installments: Number(next(200n)) + 1,
-      };
-      const span = (schedule.installments + 1) * schedule.intervalMs;
-      const lower = SETTLED + Number(next(10n ** 9n + BigInt(span)));
-      expect(unlockedAt(face, schedule, lower)).toBe(claimedOnChain(
-        face, BigInt(schedule.firstAt), BigInt(schedule.intervalMs), BigInt(schedule.installments), BigInt(lower),
-      ));
-      expect(unlockedAt(face, schedule, scheduleEnd(schedule))).toBe(face);
+      const rate = { num: BPS + next(5001n), den: BPS };
+      const payment = next(10n ** 12n);
+      expect(paymentFor(creditsFor(payment, rate), rate)).toBe(payment);
     }
   });
 
-  it("makes one installment a day land on the linear schedule at every installment", () => {
-    // What lets the web open campaigns with daily installments until the
-    // validator vests linearly: the two agree whenever an installment unlocks.
-    const next = random(8);
-    for (let i = 0; i < 100; i++) {
-      const face = next(10n ** 12n);
-      const days = Number(next(120n)) + 1;
-      const daily = { kind: "installments" as const, firstAt: SETTLED, intervalMs: DAY, installments: days };
-      const linear = { kind: "linear" as const, start: SETTLED - DAY, end: scheduleEnd(daily) };
-      for (let k = 0; k < days; k++) {
-        const at = SETTLED + k * DAY;
-        expect(unlockedAt(face, daily, at)).toBe(unlockedAt(face, linear, at));
-      }
-    }
+  it("rejects negative credits and a non-positive rate", () => {
+    expect(() => paymentFor(-1n, MARTA)).toThrow(RangeError);
+    expect(() => paymentFor(1n, { num: 0n, den: 100n })).toThrow(RangeError);
   });
 });
 

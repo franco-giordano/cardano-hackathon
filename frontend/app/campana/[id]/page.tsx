@@ -62,7 +62,8 @@ function Contenido({ campana, propia, errorPropio, actualizar }: {
           <p>El comercio cobra al liquidarse la campaña, con una comisión del {porcentaje(BigInt(campana.comisionBps))} %.
             {" "}{durante
               ? `Tus créditos se habilitan de a poco durante ${durante}, desde la liquidación.`
-              : "Tus créditos se habilitan el día en que se liquida la campaña."}</p>
+              : "Tus créditos se habilitan el día en que se liquida la campaña."}
+            {" "}Los retirás a tu billetera desde Mis créditos, cuando quieras.</p>
           <p>Si la plataforma cancela la campaña antes de liquidarla, recuperás tu aporte y el depósito del recibo.</p>
         </section>
       </div>

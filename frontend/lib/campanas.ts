@@ -1,7 +1,7 @@
 import type { Verificacion } from "./reputacion";
 
 // DEMO DATA. The screens read each campaign's state from chain: its goal, what
-// it raised, its deliveries and the buyers' credits (see adelanto-server.ts).
+// it raised, how its credits vest and what each buyer holds (see adelanto-server.ts).
 // What stays here is what the chain does not carry about the seed shops of
 // seed/campanas.json: how each one is presented, for a campaign published
 // without a `presentacion` of its own, and the checks each one has passed,

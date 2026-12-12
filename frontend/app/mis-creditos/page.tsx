@@ -6,7 +6,6 @@ import Link from "next/link";
 import { EstadoTransaccion, useCampanasEnRed, useTransaccion } from "@/components/adelanto-en-red";
 import { useBilletera } from "@/components/billetera-contexto";
 import { Encabezado, Pagina } from "@/components/encabezado";
-import { scheduleEnd, scheduleStart } from "cardano-hackathon-off-chain/math";
 import {
   finDelDia, habilitados, mostrarAda, mostrarCreditos, mostrarDia, sumarRecibos, type CampanaEnRed,
 } from "@/lib/adelanto-live";
@@ -18,9 +17,9 @@ const DECIMALES = 2;
 
 /**
  * What a wallet holds in one campaign, in a few lines however many times it
- * contributed: the receipts add up. The chain still delivers one receipt per
- * transaction, so claiming what several of them have ready asks for one
- * signature each, one after the other.
+ * contributed: the contributions add up. The settlement locks each one in a
+ * vesting output of its own and a claim spends one of them, so claiming what
+ * several have vested asks for one signature each, one after the other.
  */
 function Tenencia({ campana, actualizar }: { campana: CampanaEnRed; actualizar: () => void }) {
   const cobro = useTransaccion(actualizar);
@@ -28,19 +27,19 @@ function Tenencia({ campana, actualizar }: { campana: CampanaEnRed; actualizar: 
   const { recibos } = campana;
   const listos = recibos.filter((recibo) => BigInt(recibo.disponibles) > 0n);
   const disponibles = sumarRecibos(recibos, "disponibles");
-  // What the day ends with: the schedule may unlock more before midnight than
-  // a delivery would bring right now.
+  // What the day ends with: the schedule vests more before midnight than a
+  // claim would bring right now.
   const alFinalDeHoy = habilitados(
     recibos.map((recibo) => recibo.creditos), campana.liberacion, finDelDia(campana.ahora),
   ) - sumarRecibos(recibos, "recibidos");
-  const termina = scheduleEnd(campana.liberacion);
+  const termina = campana.liberacion.fin;
 
-  async function recibir() {
-    // The receipts not delivered yet keep their reference while the others
-    // are, so the list taken here stays good until the end.
+  async function retirar() {
+    // A claim replaces only the vesting output it spends, so the others keep
+    // their reference and the list taken here stays good until the end.
     for (const [i, recibo] of listos.entries()) {
       setAvance(listos.length > 1 ? `Aporte ${i + 1} de ${listos.length}.` : undefined);
-      if (!await cobro.iniciar(campana.id, "deliver", { receipt: recibo.ref })) break;
+      if (!await cobro.iniciar(campana.id, "claim", { vesting: recibo.ref })) break;
     }
     setAvance(undefined);
   }
@@ -57,16 +56,16 @@ function Tenencia({ campana, actualizar }: { campana: CampanaEnRed; actualizar: 
             Aportaste {mostrarAda(sumarRecibos(recibos, "principal"), DECIMALES)}
             {recibos.length > 1 && ` en ${recibos.length} aportes`}.
           </p>
-          <p>{mostrarCreditos(sumarRecibos(recibos, "pendientes"), DECIMALES)} créditos por entregar.</p>
+          <p>{mostrarCreditos(sumarRecibos(recibos, "pendientes"), DECIMALES)} créditos por retirar.</p>
           {campana.liquidada === null ? (
             <p>
-              Empezás a recibirlos cuando la campaña se liquide: como muy pronto,
-              el {mostrarDia(scheduleStart(campana.liberacion))}.
+              Empiezan a habilitarse cuando la campaña se liquide: como muy pronto,
+              el {mostrarDia(campana.liberacion.inicio)}.
             </p>
           ) : campana.ahora < termina && (
             <>
               {alFinalDeHoy > disponibles && (
-                <p>Al final de hoy vas a poder recibir {mostrarCreditos(alFinalDeHoy, DECIMALES)} créditos.</p>
+                <p>Al final de hoy vas a poder retirar {mostrarCreditos(alFinalDeHoy, DECIMALES)} créditos.</p>
               )}
               <p>Terminan de habilitarse el {mostrarDia(termina)}.</p>
             </>
@@ -76,8 +75,8 @@ function Tenencia({ campana, actualizar }: { campana: CampanaEnRed; actualizar: 
       {listos.length > 0 && (
         <>
           <button type="button" className={ESTILO_BOTON.secundario} disabled={cobro.ocupado || !!avance}
-            onClick={recibir}>
-            Recibir {mostrarCreditos(disponibles, DECIMALES)} créditos
+            onClick={retirar}>
+            Retirar {mostrarCreditos(disponibles, DECIMALES)} créditos
           </button>
           {listos.length > 1 && (
             <p className="font-body-sm text-body-sm text-on-surface-variant">

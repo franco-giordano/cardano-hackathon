@@ -100,7 +100,7 @@ export function ValeCompra({ campana, actualizar }: { campana: CampanaEnRed; act
         <p className="font-body-sm text-body-sm">{FECHAS_ESTIMADAS}</p>
         <p className="font-body-sm text-body-sm">
           La compra incluye {mostrarAda(campana.depositoRecibo)} de depósito por el recibo, más la comisión de red.
-          Recuperás el depósito al recibir todos tus créditos o si la plataforma cancela la campaña.
+          Recuperás el depósito al retirar todos tus créditos o si la plataforma cancela la campaña.
         </p>
       </div>
 

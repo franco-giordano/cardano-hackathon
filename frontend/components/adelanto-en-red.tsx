@@ -113,7 +113,7 @@ export function useTransaccion(actualizar?: () => void) {
 
   return {
     aviso, hash, canje, publicada, ocupado,
-    iniciar: (id: string, operation: OperacionAdelanto, detalle: { amount?: string; receipt?: string } = {}) =>
+    iniciar: (id: string, operation: OperacionAdelanto, detalle: { amount?: string; vesting?: string } = {}) =>
       ejecutar(({ direccion }) => adelantoApi("", { id, operation, address: direccion, ...detalle })),
     publicar: (datos: Record<string, string>) =>
       ejecutar(({ direccion }) => adelantoApi("", { ...datos, operation: "open", address: direccion })),

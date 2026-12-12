@@ -53,7 +53,7 @@ export default function PanelDelComercio() {
                     ) : <p>Recaudaste {mostrarAda(campana.recaudado)} de {mostrarAda(campana.meta)}.</p>}
                     {listaParaLiquidar(campana) && <p>El plazo venció: ya se puede liquidar desde la página de la campaña.</p>}
                     {campana.liquidada !== null && (
-                      <p>Se liquidó el {mostrarFecha(campana.liquidada)} y ya puede entregar créditos.</p>
+                      <p>Se liquidó el {mostrarFecha(campana.liquidada)}. Desde entonces tus clientes retiran sus créditos a medida que se habilitan.</p>
                     )}
                   </section>
                 ))}

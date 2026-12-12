@@ -26,11 +26,11 @@ function Dato({ nombre, children }: { nombre: string; children: React.ReactNode 
 function Aportes({ campana }: { campana: CampanaEnRed }) {
   const { recibos } = campana;
   if (recibos.length === 0) {
-    // A receipt leaves the chain with its last delivery, so having none does
-    // not mean the wallet never contributed.
+    // A vesting output leaves the chain with its last claim, so having none
+    // does not mean the wallet never contributed.
     return (
       <>
-        <p>Esta billetera no tiene aportes con entregas pendientes en esta campaña.</p>
+        <p>Esta billetera no tiene aportes con créditos por retirar en esta campaña.</p>
         {BigInt(campana.saldo) > 0n && (
           <p>
             Tenés {mostrarCreditos(campana.saldo, DECIMALES)} créditos de este comercio.{" "}
@@ -41,8 +41,8 @@ function Aportes({ campana }: { campana: CampanaEnRed }) {
     );
   }
   const disponibles = sumarRecibos(recibos, "disponibles");
-  // The wallet sees one schedule, by day, whichever receipt the credits come
-  // from: every receipt of a campaign unlocks at the same pace.
+  // The wallet sees one schedule, by day, whichever contribution the credits
+  // come from: every vesting output of a campaign has the same start and end.
   const total = sumarRecibos(recibos, "creditos");
   const dias = creditosPorDia(recibos.map((recibo) => recibo.creditos), campana.liberacion);
   return (
@@ -50,9 +50,9 @@ function Aportes({ campana }: { campana: CampanaEnRed }) {
       <dl className="grid grid-cols-3 gap-space-sm">
         <Dato nombre="Aportaste">{mostrarAda(sumarRecibos(recibos, "principal"), DECIMALES)}</Dato>
         <Dato nombre="Créditos totales">{mostrarCreditos(total, DECIMALES)}</Dato>
-        <Dato nombre="Ya recibiste">{mostrarCreditos(sumarRecibos(recibos, "recibidos"), DECIMALES)}</Dato>
+        <Dato nombre="Ya retiraste">{mostrarCreditos(sumarRecibos(recibos, "recibidos"), DECIMALES)}</Dato>
       </dl>
-      {/* Missing only for a receipt worth nothing, or a schedule of years. */}
+      {/* Missing only for a contribution worth nothing, or a schedule of years. */}
       {dias.length > 0 && total > 0n && <GraficoCreditos dias={dias} ahora={campana.ahora} />}
       {/* The chart has every day. In words, only the pace: a row per day
           would be as long as the schedule. */}
@@ -60,7 +60,7 @@ function Aportes({ campana }: { campana: CampanaEnRed }) {
       {campana.liquidada === null && <p className="font-body-sm text-body-sm">{FECHAS_ESTIMADAS}</p>}
       {disponibles > 0n && (
         <Link href="/mis-creditos" className={`${ESTILO_BOTON.secundario} text-center @md:self-start`}>
-          Recibir {mostrarCreditos(disponibles, DECIMALES)} créditos en Mis créditos
+          Retirar {mostrarCreditos(disponibles, DECIMALES)} créditos en Mis créditos
         </Link>
       )}
     </>
@@ -68,8 +68,8 @@ function Aportes({ campana }: { campana: CampanaEnRed }) {
 }
 
 /**
- * What the connected wallet put into a campaign and when each delivery
- * reaches it. `campana` is the answer asked with the wallet: undefined while
+ * What the connected wallet put into a campaign and how its credits vest
+ * day by day. `campana` is the answer asked with the wallet: undefined while
  * it loads, and `error` when it failed. Its contents lay themselves out by
  * the width the sheet gets, not the screen's; `className` places the sheet.
  */

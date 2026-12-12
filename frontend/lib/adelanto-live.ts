@@ -1,12 +1,17 @@
-import {
-  scheduleEnd, scheduleStart, unlockedAt, type ReleaseSchedule,
-} from "cardano-hackathon-off-chain/math";
+import { linearVested } from "cardano-hackathon-off-chain/math";
 
 export type RedAdelanto = {
   nombre: string;
   networkId: number;
   billeteraLocal: string | null;
 };
+
+/**
+ * When the credits of a campaign vest, as the Linear Vesting validator counts
+ * it: nothing up to `inicio`, everything from `fin` on, and a straight line
+ * between. Both are POSIX milliseconds.
+ */
+export type Liberacion = { inicio: number; fin: number };
 
 export type CampanaEnRed = {
   id: string;
@@ -25,11 +30,11 @@ export type CampanaEnRed = {
   liquidada: number | null;
   ahora: number;
   /**
-   * How the credits of every receipt unlock. Exact once the campaign is
+   * How the credits of every contribution vest. Exact once the campaign is
    * settled. Until then it counts from the deadline, the earliest the
    * campaign can settle, so its dates are the earliest possible ones.
    */
-  liberacion: ReleaseSchedule;
+  liberacion: Liberacion;
   depositoRecibo: string;
   aporteDisponible: boolean;
   recibos: ReciboEnRed[];
@@ -37,15 +42,23 @@ export type CampanaEnRed = {
   esComercio: boolean;
 };
 
-/** One contribution of the connected wallet, with the credits it still owes. */
+/**
+ * One contribution of the connected wallet. While the campaign raises funds
+ * it is the receipt. The settlement burns the receipt and locks its credits
+ * in a vesting output, and from then on it is that output, until the wallet
+ * has claimed everything and the output leaves the chain.
+ */
 export type ReciboEnRed = {
+  /** The receipt, or the vesting output a claim spends. It changes with every partial claim. */
   ref: string;
   principal: string;
-  /** Everything the receipt delivers, bonus included. */
+  /** Everything the contribution gives, bonus included. */
   creditos: string;
+  /** What the wallet already claimed. */
   recibidos: string;
+  /** What is still locked, vested or not. */
   pendientes: string;
-  /** What a delivery would bring right now. */
+  /** What a claim would bring right now. */
   disponibles: string;
 };
 
@@ -54,7 +67,7 @@ export type CatalogoAdelanto = {
   campanas: CampanaEnRed[];
 };
 
-export type OperacionAdelanto = "contribute" | "settle" | "deliver" | "redeem";
+export type OperacionAdelanto = "contribute" | "settle" | "claim" | "redeem";
 
 export type FirmaAdelanto = {
   id: string;
@@ -99,7 +112,7 @@ export function mostrarCreditos(unidades: string | bigint, decimales = 6): strin
 }
 
 // The 24-hour clock is asked for by name: some browsers write es-AR times on
-// a 12-hour clock, and a delivery at "9:38" would not say which half of the day.
+// a 12-hour clock, and a deadline at "9:38" would not say which half of the day.
 const FECHA = {
   day: "numeric", month: "numeric", year: "numeric", hour: "2-digit", minute: "2-digit", hourCycle: "h23",
 } as const;
@@ -139,12 +152,14 @@ export function finDelDia(ms: number): number {
 }
 
 /**
- * What a schedule has unlocked by `en` of the credits of several receipts.
- * Each receipt is cut on its own, as the contract does, so the sum is what
- * the wallet can really hold by then.
+ * What a schedule has vested by `en` of the credits of several contributions.
+ * Each one is cut on its own, as its vesting output is on chain, so the sum
+ * is what the wallet can really hold by then.
  */
-export function habilitados(creditos: (string | bigint)[], liberacion: ReleaseSchedule, en: number): bigint {
-  return creditos.reduce<bigint>((total, monto) => total + unlockedAt(BigInt(monto), liberacion, en), 0n);
+export function habilitados(creditos: (string | bigint)[], liberacion: Liberacion, en: number): bigint {
+  return creditos.reduce<bigint>(
+    (total, monto) => total + linearVested(BigInt(monto), liberacion.inicio, liberacion.fin, en), 0n,
+  );
 }
 
 /** What a schedule has unlocked once a day is over. */
@@ -156,66 +171,36 @@ export type CreditosDelDia = {
 };
 
 /**
- * The credits a schedule has unlocked by the end of each day, from the day
- * before it starts, which ends with none, to the day it unlocks the last of
- * them. It is always by day, whether the schedule moves in installments or
- * every second: what a person asks is what they will have when the day is
- * over. Days are counted on the calendar, so one with a clock change still
- * ends at midnight. Empty only for a schedule too long to draw day by day.
+ * The credits a schedule has vested by the end of each day, from the day
+ * before it starts, which ends with none, to the day it vests the last of
+ * them. It is by day although the schedule moves every millisecond: what a
+ * person asks is what they will have when the day is over. Days are counted
+ * on the calendar, so one with a clock change still ends at midnight. Empty
+ * only for a schedule too long to draw day by day.
  */
-export function creditosPorDia(creditos: (string | bigint)[], liberacion: ReleaseSchedule): CreditosDelDia[] {
-  const primero = scheduleStart(liberacion);
-  const ultimo = scheduleEnd(liberacion);
+export function creditosPorDia(creditos: (string | bigint)[], liberacion: Liberacion): CreditosDelDia[] {
+  const { inicio, fin } = liberacion;
   const dias: CreditosDelDia[] = [];
-  for (let i = -1; inicioDelDia(primero, i) <= ultimo; i++) {
+  for (let i = -1; inicioDelDia(inicio, i) <= fin; i++) {
     if (dias.length > 1100) return [];
-    const hasta = inicioDelDia(primero, i + 1);
-    dias.push({ desde: inicioDelDia(primero, i), hasta, creditos: habilitados(creditos, liberacion, hasta - 1) });
+    const hasta = inicioDelDia(inicio, i + 1);
+    dias.push({ desde: inicioDelDia(inicio, i), hasta, creditos: habilitados(creditos, liberacion, hasta - 1) });
   }
   return dias;
 }
 
-/** The pace of a schedule, in the terms a person would ask about it. */
-export type Ritmo =
-  /** Everything unlocks within one day. */
-  | { tipo: "un-dia"; dia: number }
-  /** In parts several days apart. */
-  | { tipo: "cada"; dias: number; creditos: bigint; desde: number; hasta: number }
-  /** A little every day: daily parts, or a line that never stops. */
-  | { tipo: "por-dia"; creditos: bigint; desde: number; hasta: number };
-
-/** The time a schedule takes to hand everything over. */
-function periodo(liberacion: ReleaseSchedule): number {
-  // Installments start with a part already unlocked, which stands for the
-  // interval before it.
-  return scheduleEnd(liberacion) - scheduleStart(liberacion) +
-    (liberacion.kind === "installments" ? liberacion.intervalMs : 0);
-}
-
-/** How `total` credits arrive under a schedule: how much, how often, and between which days. */
-export function ritmo(total: bigint, liberacion: ReleaseSchedule): Ritmo {
-  const desde = scheduleStart(liberacion);
-  const hasta = scheduleEnd(liberacion);
-  if (inicioDelDia(desde) === inicioDelDia(hasta)) return { tipo: "un-dia", dia: desde };
-  if (liberacion.kind === "installments" && liberacion.intervalMs > DIA && liberacion.intervalMs % DIA === 0) {
-    return {
-      tipo: "cada", dias: liberacion.intervalMs / DIA, creditos: total / BigInt(liberacion.installments), desde, hasta,
-    };
-  }
-  return { tipo: "por-dia", creditos: (total * BigInt(DIA)) / BigInt(periodo(liberacion)), desde, hasta };
-}
-
 /**
- * The pace of a schedule in one sentence, with the amounts cut to `decimales`:
- * "Unos 0,22 créditos por día, del 12/12/2026 al 5/2/2027."
+ * The pace at which `total` credits vest, in one sentence, with the amounts
+ * cut to `decimales`: "Unos 0,22 créditos por día, del 12/12/2026 al 5/2/2027."
  */
-export function describirRitmo(total: bigint, liberacion: ReleaseSchedule, decimales?: number): string {
-  const paso = ritmo(total, liberacion);
-  if (paso.tipo === "un-dia") return `Todo se habilita el ${mostrarDia(paso.dia)}.`;
-  const cuanto = paso.tipo === "cada"
-    ? `${mostrarCreditos(paso.creditos, decimales)} créditos cada ${paso.dias} días`
-    : `Unos ${mostrarCreditos(paso.creditos, decimales)} créditos por día`;
-  return `${cuanto}, del ${mostrarDia(paso.desde)} al ${mostrarDia(paso.hasta)}.`;
+export function describirRitmo(total: bigint, liberacion: Liberacion, decimales?: number): string {
+  const { inicio, fin } = liberacion;
+  if (inicioDelDia(inicio) === inicioDelDia(fin)) return `Todo se habilita el ${mostrarDia(inicio)}.`;
+  // A schedule shorter than a day that crosses midnight has no day with more
+  // than everything.
+  const porDia = (total * BigInt(DIA)) / BigInt(fin - inicio);
+  return `Unos ${mostrarCreditos(porDia < total ? porDia : total, decimales)} créditos por día, ` +
+    `del ${mostrarDia(inicio)} al ${mostrarDia(fin)}.`;
 }
 
 /**
@@ -226,8 +211,8 @@ export const FECHAS_ESTIMADAS =
   "Fechas estimadas: cuentan desde el cierre de la campaña y quedan fijas cuando se liquida.";
 
 /** How long a schedule lasts, as "8 semanas" or "10 días"; null when it fits in a day. */
-export function duracion(liberacion: ReleaseSchedule): string | null {
-  const dias = Math.round(periodo(liberacion) / DIA);
+export function duracion(liberacion: Liberacion): string | null {
+  const dias = Math.round((liberacion.fin - liberacion.inicio) / DIA);
   if (dias < 1) return null;
   if (dias % 7 === 0) return dias === 7 ? "1 semana" : `${dias / 7} semanas`;
   return dias === 1 ? "1 día" : `${dias} días`;
