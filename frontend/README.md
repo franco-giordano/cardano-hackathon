@@ -14,7 +14,17 @@ just build-on-chain
 just -f devnet/Justfile dev
 ```
 
-Once Yaci Store is ready, use another terminal to open the sample campaigns and start Next.js.
+Start the local Supabase stack in a second terminal and put its API URL and
+server secret key in `frontend/.env.local`.
+
+```sh
+cd frontend
+npm ci
+npx supabase start
+```
+
+Once Yaci Store is ready, open the sample campaigns and start Next.js from
+the repository root.
 
 ```sh
 just -f frontend/Justfile seed
@@ -92,20 +102,38 @@ on-chain state. The deployment can come with an object
 
 ## Storage
 
-The server uses JSON files by default. Set `ADELANTO_STORAGE=supabase` in
-`frontend/.env.local` or the server environment to use PostgreSQL. Start
-from [the environment template](.env.example). Set `SUPABASE_URL` and
-`SUPABASE_SECRET_KEY` to the project API URL and its server secret key.
-Keep the key in the server environment. A database outage returns HTTP
-503, so every request continues to use the configured backend.
+The server stores campaigns, transaction drafts, and submissions in
+Supabase Postgres. Set `SUPABASE_URL` and `SUPABASE_SECRET_KEY` in
+`frontend/.env.local` or the server environment. Use
+[the environment template](.env.example) and keep the key server-side.
+The build also uses `SUPABASE_URL` to configure the image host in Next.js.
 
 The storage settings are independent of the Cardano settings. Campaigns,
 drafts, and submissions are scoped to the public network name or to
 `devnet-<zeroTime>` for the running Yaci generation. Each new Yaci genesis
-starts with a fresh catalog. The devnet seed keeps the CLI's deployment
-JSON and copies the current seed campaigns to the selected backend.
-Filesystem mode also checks earlier devnet JSON against the current chain
-before adopting those records.
+starts with a fresh catalog. Seed and import commands use deployment JSON
+as an input. Serving the catalog requires Supabase.
+
+### Campaign photos
+
+The database migration creates the public `campaign-images` bucket.
+Only the server writes to it. Merchants can edit their campaign presentation
+and publish up to eight images after signing each change with their wallet.
+The first image is the cover in Explore. The gallery appears on the campaign
+page. JPEG, PNG, and WebP uploads are limited to 4 MiB and are published as
+960 × 640 WebP without source metadata. Each image needs alt text.
+
+Seeding or importing a campaign copies its existing demo photo from
+`frontend/seed/shops/` into the bucket the first time. To migrate photos for
+campaigns already in Postgres after applying the migration, run from
+`frontend/`:
+
+```sh
+npm run storage -- migrate-images preprod
+```
+
+Use the matching chain name for another environment. This command can be
+rerun and leaves merchant-edited galleries as saved.
 
 ### Import Preprod campaigns
 
@@ -165,16 +193,12 @@ so the dashboard and local development follow the same history.
 
 ### Cut over Preprod
 
-1. Let pending filesystem drafts finish or expire before switching the
-   shared server.
-2. Merge the migrations and verify their deployment in Supabase.
-3. Run the Preprod importer with Supabase settings, first with `--dry-run`
-   and then without it.
-4. Start the shared frontend with Supabase settings and verify the catalog,
-   a Preprod contribution, and a redemption using the buyer and merchant
-   wallets. Check that the second-signature link still works after a
-   frontend restart.
-5. Keep the deployment JSON and old draft files available for recovery.
+1. Merge the migrations and verify their deployment in Supabase.
+2. Run the Preprod importer with Supabase settings, first with `--dry-run`
+   and then without it. Run `npm run storage -- migrate-images preprod`
+   from `frontend/` for any campaigns already stored in Postgres.
+3. Deploy the frontend and check the catalog, photo editing with the
+   merchant wallet, and a Preprod contribution and redemption.
 
 Use `just -f frontend/Justfile cleanup-drafts` periodically with the
 frontend's environment. It uses the current chain time for expiry and

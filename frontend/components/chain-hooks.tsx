@@ -78,7 +78,10 @@ export function useTransaction(refresh?: () => void) {
   const inFlight = useRef(false);
 
   /** Resolves to true once the transaction is in a block, so a caller can chain the next one. */
-  async function run(prepare: (connection: Connection) => Promise<AdelantoSignRequest>): Promise<boolean> {
+  async function run(
+    prepare: (connection: Connection) => Promise<AdelantoSignRequest>,
+    onPublished?: (id: string, connection: Connection) => Promise<void>,
+  ): Promise<boolean> {
     if (inFlight.current) return false;
     if (state.step !== "connected") {
       setNotice("Conectá tu billetera para continuar.");
@@ -103,7 +106,10 @@ export function useTransaction(refresh?: () => void) {
       setNotice("Transacción enviada. Esperando confirmación…");
       const included = await waitForConfirmation(submission.hash);
       setNotice(included ? "Confirmada en Cardano." : "Enviada a Cardano. La confirmación sigue pendiente.");
-      if (included) setPublished(submission.campaign);
+      if (included) {
+        setPublished(submission.campaign);
+        if (submission.campaign) await onPublished?.(submission.campaign, state.connection);
+      }
       refresh?.();
       return included;
     } catch (error) {
@@ -121,8 +127,8 @@ export function useTransaction(refresh?: () => void) {
     notice, hash, redemption, published, busy,
     start: (id: string, operation: AdelantoOperation, extra: { amount?: string; vesting?: string } = {}) =>
       run(({ address }) => adelantoApi("", { id, operation, address, ...extra })),
-    publish: (fields: Record<string, string>) =>
-      run(({ address }) => adelantoApi("", { ...fields, operation: "open", address })),
+    publish: (fields: Record<string, string>, onPublished?: (id: string, connection: Connection) => Promise<void>) =>
+      run(({ address }) => adelantoApi("", { ...fields, operation: "open", address }), onPublished),
     accept: (signRequest: AdelantoSignRequest) => run(async () => signRequest),
   };
 }

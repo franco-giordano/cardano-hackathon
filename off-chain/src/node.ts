@@ -11,6 +11,8 @@ import {
 
 import { chainTime } from "./settings.js";
 
+export { checkSignature } from "@meshsdk/core";
+
 // Node-only configuration and wallet helpers. The package root is browser-safe.
 
 const NETWORK_IDS = { preview: 0, preprod: 0, mainnet: 1 } as const;

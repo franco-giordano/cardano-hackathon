@@ -40,9 +40,12 @@ The deployment transactions are available on Cardanoscan.
 
 Provide your own Preprod `DEMETER_API_KEY` in `frontend/.env.local` or export it
 in your shell. See [`.env.example`](.env.example) for the shared network settings.
-Run this command from the repository root.
+Set the Supabase project credentials and apply the database migrations.
+See the [frontend storage guide](frontend/README.md#storage). Then import the
+demo and start the app from the repository root.
 
 ```bash
+just -f frontend/Justfile seed-preprod
 CARDANO_NETWORK=preprod INDEXER_URL='' just frontend
 ```
 

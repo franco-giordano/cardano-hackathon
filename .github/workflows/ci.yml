@@ -101,7 +101,7 @@ jobs:
 
       - run: npm ci
       - name: Apply migrations to a fresh local database
-        run: npx --no-install supabase start -x studio,imgproxy,storage-api,realtime,edge-runtime,logflare,vector,supavisor,inbucket > /dev/null
+        run: npx --no-install supabase start -x studio,imgproxy,realtime,edge-runtime,logflare,vector,supavisor,inbucket > /dev/null
       - name: Verify SQL constraints, permissions and storage contracts
         run: |
           npx --no-install supabase test db
