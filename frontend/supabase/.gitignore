@@ -1,0 +1,14 @@
+# Supabase
+.branches
+.temp
+
+# dotenvx
+.env.keys
+.env.local
+.env.*.local
+
+# Local CLI configuration and credentials
+.env
+.env.*
+config.local.toml
+config.local.jsonc
