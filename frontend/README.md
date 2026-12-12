@@ -14,7 +14,7 @@ just build-on-chain
 just -f devnet/Justfile dev
 ```
 
-Cuando Yaci Store esté listo, usá otra terminal para abrir la campaña y arrancar Next.js.
+Cuando Yaci Store esté listo, usá otra terminal para abrir las campañas de ejemplo y arrancar Next.js.
 
 ```sh
 just -f frontend/Justfile seed
@@ -28,7 +28,17 @@ UTxOs separados para pagar y dejar colateral. El SDK CIP-30 que incluye Yaci
 usa la cuenta activa de esa billetera. Volvé a conectar después de cambiar de
 cuenta.
 
-**Café Lo de Marta** abre durante un día en la cadena local. Comprá créditos
+`seed` abre las campañas de [`seed/campanas.json`](seed/campanas.json). Cada
+entrada tiene el `id` de la campaña, lo que la web muestra del comercio
+(`presentacion`), los términos de la apertura (`terms`, con montos en ADA) y
+lo que aporta un comprador de prueba apenas abre (`contributedAda`). Para
+sumar o cambiar campañas, editá el archivo y corré `seed` de nuevo. Las que
+ya están abiertas en la cadena no se vuelven a abrir. Solo se actualiza su
+`presentacion`.
+
+**Café Lo de Marta** abre durante un día en la cadena local, y **Heladería
+Don Tito** cierra a la media hora, para probar la liquidación sin esperar.
+**Pizzería La Nonna** ya alcanzó su máximo de aportes. Comprá créditos
 y revisá el recibo en **Mis créditos** después de la confirmación. También
 podés publicar una campaña desde **Tu comercio**. En el devnet, la plataforma
 de prueba prepara y aprueba esa apertura con una billetera efímera. La
@@ -60,6 +70,6 @@ son `comercio`, `barrio`, `proposito`, `foto` y `fotoAlt`.
 | Tarea | Resultado |
 | --- | --- |
 | `just frontend` | Construye la biblioteca off-chain y arranca Next.js |
-| `just -f frontend/Justfile seed` | Prepara Café Lo de Marta en el devnet |
+| `just -f frontend/Justfile seed` | Abre en el devnet las campañas de `seed/campanas.json` |
 | `just -f frontend/Justfile test` | Ejecuta TypeScript y ESLint |
 | `just -f frontend/Justfile build` | Compila el frontend de producción |

@@ -27,6 +27,11 @@ raises 20 ADA against a 100 ADA target, waits for the deadline, pays the
 merchant, delivers the first installment and redeems part of it. The
 cancellation flow returns the buyer's principal and receipt deposit.
 
+`adelanto demo web <seed.json> <folder>` opens the campaigns listed in a seed
+file and writes one `<id>.json` per campaign into the folder, for a web app
+to read. The web app's own `seed` task runs it; see the
+[frontend guide](../frontend/README.md).
+
 The devnet task writes the connection into the root `.env`. With
 `INDEXER_URL` blank, manual commands use the configured public provider and
 network. For Preview, set `CARDANO_NETWORK=preview` and `DEMETER_API_KEY`, and

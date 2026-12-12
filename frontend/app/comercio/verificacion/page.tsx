@@ -7,6 +7,7 @@ import { Encabezado, Etiqueta, Pagina } from "@/components/encabezado";
 import { Icono } from "@/components/icono";
 import { Chequeos } from "@/components/reputacion";
 import { buscarCampana, MI_COMERCIO } from "@/lib/campanas";
+import { ESTILO_TITULO } from "@/lib/estilos";
 import { porcentaje } from "@/lib/formato";
 import {
   alcanza,
@@ -46,7 +47,7 @@ export default function Verificacion() {
         </Link>
 
         <section className="flex flex-col gap-space-sm">
-          <h1 className="font-display-lg-mobile text-display-lg-mobile text-primary">
+          <h1 className={ESTILO_TITULO}>
             Tu reputación
           </h1>
           <p className="text-on-surface-variant">

@@ -1,12 +1,14 @@
-import { existsSync, readFileSync, renameSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
 
 import { type BuiltTx, MeshWallet, type TxInput } from "@meshsdk/core";
 
 import { creditSchedule } from "./adelanto-data.js";
 import {
   type AdelantoConnection, AdelantoCampaign, type AdelantoDeployment, formatOutputRef,
-  launchAdelantoSettings, paymentKey, prepareAdelantoCampaign,
+  launchAdelantoSettings, type OpeningTerms, paymentKey, prepareAdelantoCampaign,
 } from "./adelanto.js";
+import { lovelace, parseSeed, type SeedCampaign, seedTerms } from "./demo-seed.js";
 import {
   type CardanoConnectionEnv, type ChainProvider, createProvider, loadConnectionEnv, resolveNetwork,
   topupOnDevnet, waitForTx, waitUntil, walletFromMnemonic,
@@ -15,7 +17,8 @@ import { chainTime, type SettingsDeployment } from "./settings.js";
 
 const help = `Adelanto on Cardano (amounts in lovelace or credit units)
 
-  demo [settle|cancel|web <deployment>]    Local Yaci only, ephemeral funded wallets
+  demo [settle|cancel]                     Local Yaci only, ephemeral funded wallets
+  demo web <seed.json> <folder>            Local Yaci only, open the seed's campaigns for the web
   wallet <platform|merchant|buyer> [ada]   Read a role address, optionally top it up on Yaci
   settings-init <settings.json> <fee-bps> <max-bonus-bps> [upgrade-delay-ms]
   prepare <settings.json> <campaign.json> [upgrade-delay-ms]
@@ -35,6 +38,10 @@ const roles = ["platform", "merchant", "buyer"] as const;
 type Role = typeof roles[number];
 const delay = 60_000;
 const reserve = 3_000_000n;
+/** The platform terms of the Settings the demos create. */
+const demoSettings = { feeBps: 400n, maxBonusBps: 5000n, paused: false };
+/** What the web reads for a campaign: its deployment and how to show the shop. */
+type Publication = { deployment: AdelantoDeployment; presentacion?: unknown };
 
 function present(value: string | undefined, label: string): string {
   if (!value) throw new Error(`Missing ${label}`);
@@ -68,6 +75,13 @@ function load<T>(path: string): T {
 
 function save(path: string, data: object): void {
   writeFileSync(path, JSON.stringify(data, null, 2) + "\n", { flag: "wx" });
+}
+
+/** Write or replace a file in one step, so a reader never sees half of it. */
+function publish(path: string, data: object): void {
+  const temp = `${path}.${process.pid}.tmp`;
+  save(temp, data);
+  renameSync(temp, path);
 }
 
 function roleWallet(provider: ChainProvider, networkId: 0 | 1, role: Role) {
@@ -109,53 +123,106 @@ async function show(campaign: AdelantoCampaign, provider: ChainProvider, walletA
   });
 }
 
-async function demo(connection: AdelantoConnection, provider: ChainProvider, mode: string, file?: string) {
-  if (mode !== "settle" && mode !== "cancel" && mode !== "web") throw new Error("Expected demo settle, cancel or web");
-  const webFile = mode === "web" ? present(file, "deployment path") : undefined;
-  const replace = webFile !== undefined && existsSync(webFile);
-  if (replace) {
-    const existing = new AdelantoCampaign(connection, load<AdelantoDeployment>(webFile));
-    if (await existing.readState()) {
-      console.log(`Web campaign already registered at ${webFile}`);
-      return;
-    }
+const faucetChunk = 250;
+
+/** A fresh wallet funded by the devnet faucet with `ada`, in outputs of at most `faucetChunk`. */
+async function fundedWallet(provider: ChainProvider, label: string, ada = faucetChunk): Promise<MeshWallet> {
+  const wallet = await walletFromMnemonic(provider, 0, MeshWallet.brew() as string[]);
+  const address = await wallet.getChangeAddress();
+  // A small output of its own, so there is collateral whatever the others pay for.
+  if (!(await topupOnDevnet(provider, address, "10"))) throw new Error("The demo requires a local Yaci faucet");
+  let outputs = 1;
+  for (let left = ada; left > 0; left -= faucetChunk, outputs++) {
+    await topupOnDevnet(provider, address, String(Math.min(left, faucetChunk)));
   }
-  const wallets = [];
-  for (const role of mode === "web" ? roles.slice(0, 2) : roles) {
-    const wallet = await walletFromMnemonic(provider, 0, MeshWallet.brew() as string[]);
-    const address = await wallet.getChangeAddress();
-    if (!(await topupOnDevnet(provider, address, "10"))) throw new Error("The demo requires a local Yaci faucet");
-    await topupOnDevnet(provider, address, "250");
-    console.log(`${role} ${address}`);
-    wallets.push(wallet);
+  // The wallet may be read right away: wait until the indexer lists every output.
+  for (let tries = 0; (await provider.fetchAddressUTxOs(address).catch(() => [])).length < outputs; tries++) {
+    if (tries === 60) throw new Error(`The faucet outputs for ${label} did not reach the indexer`);
+    await new Promise((resolve) => setTimeout(resolve, 1000));
   }
-  const [platform, merchant, buyer] = wallets;
-  const treasury = await platform.getChangeAddress();
-  const payout = await merchant.getChangeAddress();
+  console.log(`${label} ${address}`);
+  return wallet;
+}
+
+/** Create the Settings every demo campaign opens under. */
+async function demoSettingsFor(connection: AdelantoConnection, provider: ChainProvider, platform: MeshWallet) {
   const settings = await launchAdelantoSettings(connection, platform, {
-    treasury, feeBps: 400n, maxBonusBps: 5000n, paused: false,
+    treasury: await platform.getChangeAddress(), ...demoSettings,
   }, delay);
   await submit(provider, "Campaign Settings", settings.built);
-  const { built, campaign } = await prepareAdelantoCampaign(connection, settings.deployment, platform, merchant, delay);
-  await submit(provider, "Registry and delegate registration", built);
+  return settings.deployment;
+}
 
-  const deadline = await chainTime(provider) + (mode === "web" ? 86_400_000 : 30_000);
-  const opening = await campaign.open(merchant, {
-    payout, target: 100_000_000n, cap: null, bonusBps: 2500n,
-    deadline, installments: 2, intervalMs: 15_000, firstDelayMs: 0, reserve,
-  });
+/** Register a campaign for `merchant` and open it with the terms `termsAt` gives for the chain time. */
+async function openDemoCampaign(
+  connection: AdelantoConnection, provider: ChainProvider, settings: SettingsDeployment,
+  platform: MeshWallet, merchant: MeshWallet,
+  termsAt: (now: number) => Omit<OpeningTerms, "payout" | "reserve">,
+) {
+  const { built, campaign } = await prepareAdelantoCampaign(connection, settings, platform, merchant, delay);
+  await submit(provider, "Registry and delegate registration", built);
+  const terms = termsAt(await chainTime(provider));
+  const opening = await campaign.open(merchant, { ...terms, payout: await merchant.getChangeAddress(), reserve });
   await submit(provider, "Campaign approved and opened", opening, [merchant, platform]);
-  if (webFile) {
-    if (replace) {
-      const temp = `${webFile}.${process.pid}.tmp`;
-      save(temp, campaign.deployment);
-      renameSync(temp, webFile);
+  return { campaign, deadline: terms.deadline };
+}
+
+/**
+ * Open the campaigns of a seed file for the web and publish each one in
+ * `folder` as `<id>.json`, with its deployment and what the web shows about
+ * the shop. A campaign that is already open on this chain is kept; only its
+ * presentation is refreshed from the seed.
+ */
+async function demoWeb(connection: AdelantoConnection, provider: ChainProvider, seedFile: string, folder: string) {
+  const seeds = parseSeed(load<unknown>(seedFile), demoSettings.maxBonusBps);
+  mkdirSync(folder, { recursive: true });
+  const pathOf = (seed: SeedCampaign) => join(folder, `${seed.id}.json`);
+  const pending: SeedCampaign[] = [];
+  for (const seed of seeds) {
+    const path = pathOf(seed);
+    const saved = existsSync(path) ? load<Publication | AdelantoDeployment>(path) : undefined;
+    const deployment = saved && ("deployment" in saved ? saved.deployment : saved);
+    if (deployment && await new AdelantoCampaign(connection, deployment).readState()) {
+      publish(path, { deployment, presentacion: seed.presentacion });
+      console.log(`${seed.id} is already open`);
     } else {
-      save(webFile, campaign.deployment);
+      pending.push(seed);
     }
-    console.log(`Web campaign ready at ${webFile}`);
-    return;
   }
+  if (!pending.length) return;
+
+  const platform = await fundedWallet(provider, "platform");
+  const settings = await demoSettingsFor(connection, provider, platform);
+  // One buyer makes every opening contribution; each also leaves a receipt deposit.
+  const contributions = pending.filter((seed) => seed.contributedAda > 0);
+  const buyer = contributions.length
+    ? await fundedWallet(provider, "buyer", Math.ceil(
+      contributions.reduce((sum, seed) => sum + seed.contributedAda, 0) + contributions.length * 5 + 10,
+    ))
+    : undefined;
+  for (const seed of pending) {
+    const merchant = await fundedWallet(provider, `merchant of ${seed.id}`, 50);
+    const { campaign } = await openDemoCampaign(
+      connection, provider, settings, platform, merchant, (now) => seedTerms(seed, now),
+    );
+    if (buyer && seed.contributedAda > 0) {
+      await submit(provider, "Contribution", await campaign.contribute(buyer, lovelace(seed.contributedAda)));
+    }
+    publish(pathOf(seed), { deployment: campaign.deployment, presentacion: seed.presentacion });
+    console.log(`${seed.id} ready at ${pathOf(seed)}`);
+  }
+}
+
+async function demo(connection: AdelantoConnection, provider: ChainProvider, mode: string) {
+  if (mode !== "settle" && mode !== "cancel") throw new Error("Expected demo settle, cancel or web");
+  const platform = await fundedWallet(provider, "platform");
+  const merchant = await fundedWallet(provider, "merchant");
+  const buyer = await fundedWallet(provider, "buyer");
+  const settings = await demoSettingsFor(connection, provider, platform);
+  const { campaign, deadline } = await openDemoCampaign(connection, provider, settings, platform, merchant, (now) => ({
+    target: 100_000_000n, cap: null, bonusBps: 2500n,
+    deadline: now + 30_000, installments: 2, intervalMs: 15_000, firstDelayMs: 0,
+  }));
   const buyerAddress = await buyer.getChangeAddress();
   await submit(provider, "Contribution", await campaign.contribute(buyer, 20_000_000n));
   if (mode === "cancel") {
@@ -187,7 +254,10 @@ async function run(command: string | undefined, args: string[]) {
   const connection = { provider, network };
   const wallet = (role: Role) => roleWallet(provider, env.provider.kind === "yaci" ? 0 : env.networkId, role);
 
-  if (command === "demo") return demo(connection, provider, args[0] ?? "settle", args[1]);
+  if (command === "demo" && args[0] === "web") {
+    return demoWeb(connection, provider, present(args[1], "seed path"), present(args[2], "deployments folder"));
+  }
+  if (command === "demo") return demo(connection, provider, args[0] ?? "settle");
   if (command === "wallet") {
     const role = args[0] as Role;
     if (!roles.includes(role)) throw new Error("Expected platform, merchant or buyer");

@@ -7,6 +7,7 @@ import { useCampanasEnRed } from "@/components/adelanto-en-red";
 import { useBilletera } from "@/components/billetera-contexto";
 import { Encabezado, Pagina } from "@/components/encabezado";
 import { ValeCanje } from "@/components/vale-canje";
+import { ESTILO_TITULO } from "@/lib/estilos";
 
 function CanjearDesdeRuta() {
   const { id } = useParams<{ id: string }>();
@@ -15,7 +16,7 @@ function CanjearDesdeRuta() {
   const campana = datos?.campanas[0];
   return (
     <>
-        <h1 className="font-display-lg-mobile text-display-lg-mobile text-primary">
+        <h1 className={ESTILO_TITULO}>
           {campana ? `Canjear en ${campana.comercio}` : "Canjear créditos"}
         </h1>
         {estado.paso !== "conectada" ? <p>Conectá la billetera que tiene los créditos.</p> :

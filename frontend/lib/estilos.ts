@@ -5,6 +5,17 @@
 const BASE =
   "inline-flex min-h-[48px] items-center justify-center gap-space-sm px-space-md font-label-lg text-label-lg transition-colors";
 
+/** The title of a screen: the phone size, and the larger one from `lg` up. */
+export const ESTILO_TITULO =
+  "font-display-lg-mobile text-display-lg-mobile text-primary lg:text-display-lg";
+
+/**
+ * A list of cards: one under the other on a phone, side by side from `lg` up
+ * (inside a wide `Pagina`). Each card keeps its own height.
+ */
+export const ESTILO_GRILLA =
+  "grid grid-cols-1 items-start gap-space-lg lg:grid-cols-2 xl:grid-cols-3";
+
 /** Button looks, shared with links that should read as buttons. */
 export const ESTILO_BOTON = {
   primario: `${BASE} border-2 border-primary-container bg-primary-container text-on-primary hover:border-primary hover:bg-primary`,

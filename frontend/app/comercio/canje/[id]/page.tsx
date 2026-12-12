@@ -6,7 +6,7 @@ import { Suspense, useEffect, useState } from "react";
 import { EstadoTransaccion, useTransaccion } from "@/components/adelanto-en-red";
 import { Encabezado, Pagina } from "@/components/encabezado";
 import { adelantoApi, type FirmaAdelanto, mostrarCreditos } from "@/lib/adelanto-live";
-import { ESTILO_BOTON } from "@/lib/estilos";
+import { ESTILO_BOTON, ESTILO_TITULO } from "@/lib/estilos";
 
 function ConfirmarDesdeRuta() {
   const { id } = useParams<{ id: string }>();
@@ -26,7 +26,7 @@ function ConfirmarDesdeRuta() {
 
   return (
     <>
-        <h1 className="font-display-lg-mobile text-display-lg-mobile text-primary">Confirmar canje</h1>
+        <h1 className={ESTILO_TITULO}>Confirmar canje</h1>
         {error && <p role="alert">{error}</p>}
         {!firma && !error && <p role="status">Buscando el canje…</p>}
         {firma && (

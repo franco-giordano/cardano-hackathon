@@ -2,6 +2,7 @@ import type { Metadata } from "next";
 
 import { Encabezado, Pagina } from "@/components/encabezado";
 import { FormularioCampana } from "@/components/formulario-campana";
+import { ESTILO_TITULO } from "@/lib/estilos";
 
 export const metadata: Metadata = { title: "Crear campaña" };
 
@@ -11,7 +12,7 @@ export default function CrearCampana() {
       <Encabezado />
       <Pagina>
         <section className="flex flex-col gap-space-sm">
-          <h1 className="font-display-lg-mobile text-display-lg-mobile text-primary">
+          <h1 className={ESTILO_TITULO}>
             Creá tu campaña
           </h1>
           <p className="text-on-surface-variant">

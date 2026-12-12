@@ -6,7 +6,7 @@ import { EstadoTransaccion, useCampanasEnRed, useTransaccion } from "@/component
 import { useBilletera } from "@/components/billetera-contexto";
 import { Encabezado, Pagina } from "@/components/encabezado";
 import { mostrarAda, mostrarCreditos, type CampanaEnRed } from "@/lib/adelanto-live";
-import { ESTILO_BOTON } from "@/lib/estilos";
+import { ESTILO_BOTON, ESTILO_GRILLA, ESTILO_TITULO } from "@/lib/estilos";
 
 function Tenencia({ campana, actualizar }: { campana: CampanaEnRed; actualizar: () => void }) {
   const cobro = useTransaccion(actualizar);
@@ -43,15 +43,19 @@ export default function MisCreditos() {
   return (
     <>
       <Encabezado />
-      <Pagina>
-        <h1 className="font-display-lg-mobile text-display-lg-mobile text-primary">Mis créditos</h1>
+      <Pagina ancho="ancha">
+        <h1 className={ESTILO_TITULO}>Mis créditos</h1>
         {estado.paso === "conectada" ? (
           <>
             {cargando && <p role="status">Consultando tus créditos…</p>}
             {error && <p role="alert">{error}</p>}
             {tenencias?.length === 0 && <p>Todavía no tenés aportes ni créditos en esta red.</p>}
-            {tenencias?.map((campana) => <Tenencia key={campana.id} campana={campana} actualizar={actualizar} />)}
-            <button type="button" className={ESTILO_BOTON.secundario} onClick={actualizar}>Actualizar créditos</button>
+            {!!tenencias?.length && (
+              <div className={ESTILO_GRILLA}>
+                {tenencias.map((campana) => <Tenencia key={campana.id} campana={campana} actualizar={actualizar} />)}
+              </div>
+            )}
+            <button type="button" className={`${ESTILO_BOTON.secundario} lg:self-start`} onClick={actualizar}>Actualizar créditos</button>
           </>
         ) : <p>Conectá tu billetera para ver tus aportes y créditos.</p>}
       </Pagina>
