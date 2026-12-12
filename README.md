@@ -71,7 +71,7 @@ cardano-hackathon/
 
 ```bash
 just build    # Build the contracts and off-chain library
-just test     # Run Aiken, MeshJS and devnet tests
+just test     # Run Aiken, MeshJS, Next.js and devnet tests
 just clean    # Remove build artifacts
 ```
 
@@ -100,6 +100,15 @@ just test-off-chain
 ```
 
 For the Adelanto campaign CLI and a local end-to-end run, see the [off-chain guide](off-chain/README.md).
+
+## Continuous integration
+
+[GitHub Actions](.github/workflows/ci.yml) runs two independent checks on pushes to `main` and pull requests.
+
+- **Aiken + CLI** checks that the CLI starts without a blueprint, checks Aiken formatting and tests, generates the CIP-57 blueprint, then tests and builds the off-chain library with it.
+- **Next.js** runs unit tests, lint, type checking and the production build from a checkout without a blueprint.
+
+Both checks run without Cardano credentials. Use `CARDANO_INIT_REQUIRE_DEVNET=1 just test-integration` for the live Yaci suite.
 
 ## Devnet: Yaci DevKit
 

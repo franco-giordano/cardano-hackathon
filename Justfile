@@ -28,6 +28,10 @@ test-off-chain:
     @echo '{{BOLD + CYAN}}▶ off-chain · testing · MeshJS{{NORMAL}}'
     @just -f off-chain/Justfile test
 
+test-frontend:
+    @echo '{{BOLD + CYAN}}▶ frontend · testing · Next.js{{NORMAL}}'
+    @just -f frontend/Justfile test
+
 # --- Infrastructure (cardano-up) ---
 # Provision the local stack (long-running): `just -f infra/Justfile dev`.
 build-infra:
@@ -57,7 +61,7 @@ build: build-on-chain build-off-chain build-infra
 # Build the blueprint first (consumers read ../blueprint/plutus.json), then run
 # each component's tests in role order. A fullstack `protocol` component is the
 # blueprint producer, so it builds and tests first.
-test: build-on-chain test-on-chain test-off-chain test-infra test-integration
+test: build-on-chain test-on-chain test-off-chain test-frontend test-infra test-integration
     @echo '{{BOLD + BLACK + BG_GREEN}}  ✓  All tests passed  {{NORMAL}}'
 
 clean:

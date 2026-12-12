@@ -286,6 +286,30 @@ test rejects_contribution_after_deadline() fail {
   )
 }
 
+test accepts_contribution_with_exclusive_deadline() {
+  spend(
+    State(original()),
+    Contribute { buyer, principal },
+    state_ref(),
+    Transaction {
+      ..contribution_tx(),
+      validity_range: interval.entirely_before(deadline),
+    },
+  )
+}
+
+test rejects_contribution_with_inclusive_deadline() fail {
+  spend(
+    State(original()),
+    Contribute { buyer, principal },
+    state_ref(),
+    Transaction {
+      ..contribution_tx(),
+      validity_range: interval.before(deadline),
+    },
+  )
+}
+
 test rejects_contribution_while_paused() fail {
   spend(
     State(original()),
@@ -384,6 +408,30 @@ fn settlement_tx() {
 test settles_below_target_and_funds_vesting_without_buyer_signature() {
   let tx = with_delegate(settlement_tx(), version_one)
   logic_spend(tx, version_one)
+}
+
+test accepts_settlement_at_maximum_validity_window() {
+  spend(
+    State(raised()),
+    Settle,
+    state_ref(),
+    Transaction {
+      ..settlement_tx(),
+      validity_range: interval.between(deadline, deadline + 300_000),
+    },
+  )
+}
+
+test rejects_settlement_above_maximum_validity_window() fail {
+  spend(
+    State(raised()),
+    Settle,
+    state_ref(),
+    Transaction {
+      ..settlement_tx(),
+      validity_range: interval.between(deadline, deadline + 300_001),
+    },
+  )
 }
 
 test settles_empty_campaign_without_fee_or_payout() {

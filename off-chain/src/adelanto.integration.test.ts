@@ -10,14 +10,15 @@ import { chainTime } from "./settings.js";
 
 loadDotenv({ path: "../.env" });
 const url = process.env.INDEXER_URL?.trim();
-const required = Boolean(process.env.CARDANO_INIT_REQUIRE_DEVNET);
-const live = Boolean(url && (hasBundledBlueprint() || required));
+const required = Boolean(process.env.CARDANO_INIT_REQUIRE_DEVNET?.trim());
+const live = required || Boolean(url && hasBundledBlueprint());
 
 it.runIf(live)("settles, claims vested credits, sells, redeems and cancels Adelanto campaigns on Yaci", async () => {
   if (!hasBundledBlueprint()) throw new Error("Build the on-chain blueprint before running the Adelanto integration test");
+  if (!url) throw new Error("The Adelanto integration test needs the Yaci indexer in INDEXER_URL");
   const adminUrl = process.env.YACI_ADMIN_URL?.trim();
   if (!adminUrl) throw new Error("The Adelanto integration test needs the Yaci faucet in YACI_ADMIN_URL");
-  const provider = new YaciProvider(url!, adminUrl);
+  const provider = new YaciProvider(url, adminUrl);
   const createWallet = async () => {
     const wallet = new MeshWallet({
       networkId: 0, fetcher: provider, submitter: provider,
@@ -36,7 +37,7 @@ it.runIf(live)("settles, claims vested credits, sells, redeems and cancels Adela
   const secondBuyer = await createWallet();
   const network = await resolveNetwork({
     network: "preview", networkId: 0,
-    provider: { kind: "yaci", url: url!, adminUrl },
+    provider: { kind: "yaci", url, adminUrl },
   }, provider);
   const connection = { provider, network };
 

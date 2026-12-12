@@ -1,0 +1,83 @@
+name: CI
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  aiken-cli:
+    name: Aiken + CLI
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v6
+        with:
+          node-version: '22'
+          cache: npm
+          cache-dependency-path: off-chain/package-lock.json
+      - uses: extractions/setup-just@v4
+        with:
+          just-version: '1.59.0'
+      - uses: aiken-lang/setup-aiken@v1
+        with:
+          version: v1.1.24
+
+      - name: Install off-chain dependencies
+        working-directory: off-chain
+        run: npm ci
+
+      - name: Check off-chain startup without a blueprint
+        working-directory: off-chain
+        run: |
+          npm run build
+          npm run adelanto -- --help
+
+      - name: Check Aiken formatting
+        working-directory: on-chain
+        run: aiken fmt --check
+      - name: Test validators and build the blueprint
+        run: just test-on-chain build-on-chain
+
+      - name: Test and build off-chain with the blueprint
+        run: |
+          test -s blueprint/plutus.json
+          just test-off-chain build-off-chain
+
+  nextjs:
+    name: Next.js
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    env:
+      NEXT_TELEMETRY_DISABLED: '1'
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v6
+        with:
+          node-version: '22'
+          cache: npm
+          cache-dependency-path: |
+            off-chain/package-lock.json
+            frontend/package-lock.json
+      - uses: extractions/setup-just@v4
+        with:
+          just-version: '1.59.0'
+
+      - name: Install Next.js and linked library dependencies
+        run: |
+          npm --prefix off-chain ci
+          npm --prefix frontend ci
+      - name: Check and build Next.js
+        run: just -f frontend/Justfile test build
