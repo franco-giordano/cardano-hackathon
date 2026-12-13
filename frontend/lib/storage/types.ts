@@ -2,9 +2,10 @@ import type { AdelantoDeployment, BuiltTx } from "cardano-hackathon-off-chain";
 import type { AdelantoSignRequest, ChainCampaign } from "../adelanto-live";
 import { findCampaign } from "../campaigns";
 import { isDeepStrictEqual } from "node:util";
+import type { StoredPhoto } from "../campaign-media";
 
 export type Presentation = Pick<ChainCampaign, "shop" | "neighborhood" | "purpose"> & { photo: string | null; photoAlt: string };
-export type Publication = { deployment: AdelantoDeployment; presentation: Presentation };
+export type Publication = { deployment: AdelantoDeployment; presentation: Presentation; openingPhotos?: StoredPhoto[] };
 export type Draft = {
   chain: string;
   id: string;

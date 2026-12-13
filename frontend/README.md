@@ -138,12 +138,15 @@ as an input. Serving the catalog requires Supabase.
 
 ### Campaign photos
 
-The database migration creates the public `campaign-images` bucket.
-Only the server writes to it. Merchants can edit their campaign presentation
-and publish up to eight images after signing each change with their wallet.
-The first image is the cover in Explore. The gallery appears on the campaign
-page. JPEG, PNG, and WebP uploads are limited to 4 MiB and are published as
-960 × 640 WebP without source metadata. Each image needs alt text.
+Merchants can attach up to eight photos when requesting a campaign. They sign
+the request and its photo list once with their wallet. The server stages the
+uploads in the private `campaign-request-images` bucket and copies them to the
+public `campaign-images` bucket when the merchant submits the approved opening.
+The first image is the cover. Visitors can browse the gallery in Explore and
+on the campaign page. Merchants can edit the gallery after publication by
+signing each change with their wallet. JPEG, PNG, and WebP uploads are limited
+to 4 MiB and are published as 960 × 640 WebP without source metadata. Each image
+needs alt text.
 
 Seeding or importing a campaign copies its existing demo photo from
 `frontend/seed/shops/` into the bucket the first time. To migrate photos for

@@ -2,7 +2,7 @@ import { createHash, randomUUID } from "node:crypto";
 import { checkSignature } from "cardano-hackathon-off-chain/node";
 import { z } from "zod";
 
-import { AdelantoError, campaignEditContext } from "@/lib/adelanto-server";
+import { AdelantoError, campaignEditContext, openingPhotoContext } from "@/lib/adelanto-server";
 import { normalizeCampaignImage } from "@/lib/campaign-image-server";
 import { campaignEdit, MAX_CAMPAIGN_IMAGES, MAX_IMAGE_BYTES } from "@/lib/campaign-media";
 import { campaignId } from "@/lib/storage/import-campaigns";
@@ -75,6 +75,21 @@ async function respond(action: () => Promise<unknown>) {
   }
 }
 
+async function imageFrom(file: FormDataEntryValue | null) {
+  if (!(file instanceof File) || file.size > MAX_IMAGE_BYTES) {
+    throw new AdelantoError("Elegí una imagen de hasta 4 MiB.", 413);
+  }
+  const source = Buffer.from(await file.arrayBuffer());
+  const digest = createHash("sha256").update(source).digest("hex");
+  return { source, digest, mime: file.type };
+}
+
+function normalize({ source, mime }: Awaited<ReturnType<typeof imageFrom>>) {
+  return normalizeCampaignImage(source, mime).catch(() => {
+    throw new AdelantoError("Elegí una imagen JPEG, PNG o WebP estática y válida.");
+  });
+}
+
 export function POST(request: Request) {
   return respond(async () => {
     const origin = new URL(request.url).origin;
@@ -90,7 +105,15 @@ export function POST(request: Request) {
     const data = await body.formData().catch(() => { throw new AdelantoError("Solicitud inválida."); });
     const payload = data.get("payload");
     if (typeof payload !== "string" || payload.length > 24_000) throw new AdelantoError("Solicitud inválida.");
-    const input = signedInput.parse(JSON.parse(payload));
+    const parsed = JSON.parse(payload);
+    const file = data.get("image");
+    if (parsed?.operation === "request-opening") {
+      const image = await imageFrom(file);
+      const { media, path } = await openingPhotoContext(parsed, origin, image.digest);
+      await media.stage(path, await normalize(image));
+      return { saved: true };
+    }
+    const input = signedInput.parse(parsed);
     const now = Date.now();
     if (input.expires <= now || input.expires > now + challengeLifetime) {
       throw new AdelantoError("La firma venció. Volvé a firmar.", 403);
@@ -101,20 +124,14 @@ export function POST(request: Request) {
     const valid = await checkSignature(message(origin, chain, input, revision, input.expires), input.proof, address).catch(() => false);
     if (!valid || input.expires <= Date.now()) throw new AdelantoError("La firma de la billetera no es válida.", 403);
 
-    const file = data.get("image");
     const photos = gallery.photos;
     if (edit.kind === "upload") {
-      if (!(file instanceof File) || file.size > MAX_IMAGE_BYTES) {
-        throw new AdelantoError("Elegí una imagen de hasta 4 MiB.", 413);
-      }
       if (photos.length >= MAX_CAMPAIGN_IMAGES) throw new AdelantoError("La galería admite hasta ocho fotos.");
-      const source = Buffer.from(await file.arrayBuffer());
-      if (createHash("sha256").update(source).digest("hex") !== edit.digest) {
+      const image = await imageFrom(file);
+      if (image.digest !== edit.digest) {
         throw new AdelantoError("La imagen cambió. Volvé a firmar.", 403);
       }
-      const bytes = await normalizeCampaignImage(source, file.type).catch(() => {
-        throw new AdelantoError("Elegí una imagen JPEG, PNG o WebP estática y válida.");
-      });
+      const bytes = await normalize(image);
       const path = `${chain}/${id}/${randomUUID()}.webp`;
       await media.upload(path, bytes);
       try {

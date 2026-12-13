@@ -1,10 +1,10 @@
 "use client";
 
-import { useState } from "react";
-import Image from "next/image";
+import { useEffect, useState } from "react";
 import Link from "next/link";
 
 import { GoalBar, Stamp } from "@/components/bars";
+import { CampaignCover } from "@/components/campaign-cover";
 import { useChainCampaigns } from "@/components/chain-hooks";
 import { Header, Page } from "@/components/header";
 import { Tabs } from "@/components/tabs";
@@ -12,38 +12,38 @@ import {
   readyToSettle, formatAda, formatDateTime, splitCampaigns, type ChainCampaign,
 } from "@/lib/adelanto-live";
 import { TITLE_STYLE } from "@/lib/styles";
-import { formatPercent } from "@/lib/format";
+import { formatPercent, formatTimeUntil } from "@/lib/format";
 
 const FOOTER =
   "mt-space-xs flex flex-wrap items-center justify-between gap-space-sm border-t border-primary-container pt-space-sm";
 
-function Card({ campaign, first }: { campaign: ChainCampaign; first: boolean }) {
-  const cover = campaign.photos[0];
+function Card({ campaign, first, now }: { campaign: ChainCampaign; first: boolean; now: number | null }) {
   const progress = Number(BigInt(campaign.raised) * 100n / BigInt(campaign.target));
+  const currentTime = Math.max(campaign.now, now ?? campaign.now);
+  const openStatus = readyToSettle(campaign) ? "Ya se puede liquidar"
+    : currentTime >= campaign.deadline ? "Fin de la recaudación"
+    : campaign.canContribute ? "Abierta" : "Cupo completo";
   return (
-    <Link
-      href={`/campana/${campaign.id}`}
-      className="flex flex-col border border-primary-container bg-surface-container-lowest transition-colors hover:bg-surface-container-low"
-    >
-      {cover && (
-        <div className="aspect-[3/2] w-full overflow-hidden border-b border-primary-container">
-          <Image
-            src={cover.url}
-            alt={cover.alt}
-            width={960}
-            height={640}
-            sizes="(min-width: 96rem) 26rem, (min-width: 80rem) 23rem, (min-width: 64rem) 31rem, (max-width: 28rem) 100vw, 28rem"
-            priority={first}
-            className="h-full w-full object-cover"
-          />
-        </div>
-      )}
+    <article className="relative flex flex-col border border-primary-container bg-surface-container-lowest transition-colors hover:bg-surface-container-low">
+      <CampaignCover photos={campaign.photos} shop={campaign.shop} eager={first}
+        sizes="(min-width: 96rem) 26rem, (min-width: 80rem) 23rem, (min-width: 64rem) 31rem, (max-width: 28rem) 100vw, 28rem"
+        className="aspect-[3/2] w-full border-b border-primary-container" />
       {/* The purpose takes the slack, so the cards of a row end on the same line. */}
       <div className="flex flex-1 flex-col gap-space-sm p-space-md">
         <div className="flex items-baseline justify-between gap-space-sm">
-          <h2 className="font-headline-md text-headline-md text-primary">{campaign.shop}</h2>
+          <h2 className="font-headline-md text-headline-md text-primary">
+            <Link href={`/campana/${campaign.id}`} className="after:absolute after:inset-0 after:z-[1]">
+              {campaign.shop}
+            </Link>
+          </h2>
           <span className="shrink-0 font-label-md text-label-md text-primary-container">{campaign.neighborhood}</span>
         </div>
+        {campaign.status === "fundraising" && (
+          <time dateTime={new Date(campaign.deadline).toISOString()} title={formatDateTime(campaign.deadline)}
+            className="font-label-md text-label-md text-primary">
+            {formatTimeUntil(campaign.deadline, currentTime)}
+          </time>
+        )}
         <p className="flex-1">{campaign.purpose}</p>
         <GoalBar percent={progress} />
         <div className="flex items-center justify-between font-body-sm text-body-sm text-on-surface-variant">
@@ -55,9 +55,7 @@ function Card({ campaign, first }: { campaign: ChainCampaign; first: boolean }) 
             <span className="font-headline-md text-headline-md text-stamp-red">
               {formatPercent(BigInt(campaign.bonusBps))} % más
             </span>
-            <Stamp>
-              {campaign.canContribute ? "Abierta" : readyToSettle(campaign) ? "Ya se puede liquidar" : "Cupo completo"}
-            </Stamp>
+            <Stamp>{openStatus}</Stamp>
           </div>
         ) : (
           // A closed campaign sells nothing: the card says how it ended.
@@ -70,7 +68,7 @@ function Card({ campaign, first }: { campaign: ChainCampaign; first: boolean }) 
           </div>
         )}
       </div>
-    </Link>
+    </article>
   );
 }
 
@@ -82,6 +80,11 @@ const LISTS = {
 export default function Explore() {
   const { data, loading, error, refresh } = useChainCampaigns();
   const [list, setList] = useState<keyof typeof LISTS>("open");
+  const [now, setNow] = useState<number | null>(null);
+  useEffect(() => {
+    const timer = window.setInterval(() => setNow(Date.now()), 1_000);
+    return () => window.clearInterval(timer);
+  }, []);
   const lists = data && splitCampaigns(data.campaigns);
   const campaigns = lists?.[list];
   return (
@@ -105,7 +108,7 @@ export default function Explore() {
           {loading && <p role="status" className="col-span-full">Cargando campañas…</p>}
           {error && <p role="alert" className="col-span-full">{error} <button type="button" className="underline" onClick={refresh}>Reintentar</button></p>}
           {campaigns?.length === 0 && <p className="col-span-full">{LISTS[list].empty}</p>}
-          {campaigns?.map((campaign, i) => <Card key={campaign.id} campaign={campaign} first={i === 0} />)}
+          {campaigns?.map((campaign, i) => <Card key={campaign.id} campaign={campaign} first={i === 0} now={now} />)}
         </section>
       </Page>
     </>

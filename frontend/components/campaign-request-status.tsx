@@ -13,7 +13,7 @@ const messages: Record<CampaignRequestStatus["status"], string> = {
   expired: "La firma de apertura venció. Pedile a Adelanto que renueve la aprobación.",
   submitting: "El envío de la apertura está en curso. Podés reintentar para recuperar el envío.",
   submitted: "La apertura se envió a Cardano. La confirmación está pendiente.",
-  published: "La campaña ya está publicada. Podés agregar fotos desde su presentación.",
+  published: "La campaña ya está publicada. Podés cambiar sus fotos desde su presentación.",
   failed: "Cardano rechazó la apertura. Compartí el identificador de la solicitud con Adelanto.",
 };
 

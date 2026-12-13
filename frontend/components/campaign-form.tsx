@@ -6,6 +6,7 @@ import { useRouter } from "next/navigation";
 import { creditsFor, merchantPayout, protocolFee } from "cardano-hackathon-off-chain/math";
 
 import { FEE_BPS } from "@/lib/campaigns";
+import { MAX_CAMPAIGN_IMAGES } from "@/lib/campaign-media";
 import { parseAmount, formatThousands, formatPercent } from "@/lib/format";
 import { adelantoApi, adaToLovelace, formatAda, formatCredits } from "@/lib/adelanto-live";
 import {
@@ -21,6 +22,7 @@ import {
 import { useWallet } from "./wallet-context";
 import { BUTTON_STYLE } from "@/lib/styles";
 import { Icon } from "./icon";
+import { photoDigest, PhotoFields, photoSelectionError, sendPhotoEdit, type PhotoSelection } from "./campaign-photo-fields";
 
 const DAYS = [15, 30, 45];
 const EXTRAS = [10, 15, 20, 25, 30];
@@ -125,10 +127,12 @@ export function CampaignForm({
   const [days, setDays] = useState(30);
   const [extra, setExtra] = useState(Math.max(25, minimum));
   const [weeks, setWeeks] = useState(8);
+  const [photos, setPhotos] = useState<(PhotoSelection & { id: string })[]>([]);
 
   const router = useRouter();
   const { network, state } = useWallet();
   const [busy, setBusy] = useState(false);
+  const [progress, setProgress] = useState<string>();
   const attempted = useRef<{ fields: string; id: string } | undefined>(undefined);
   const [error, setError] = useState<string | null>(null);
   const targetLovelace = adaToLovelace(target);
@@ -146,6 +150,10 @@ export function CampaignForm({
     if (neighborhood.trim() === "") return "Escribí en qué barrio está.";
     if (purpose.trim() === "") return "Contá para qué vas a usar la plata.";
     if (target <= 0n) return "Escribí cuánta plata necesitás.";
+    for (const [index, { file, alt }] of photos.entries()) {
+      const problem = file ? photoSelectionError(file, alt) : "Elegí un archivo o quitá esta foto.";
+      if (problem) return `Foto ${index + 1}. ${problem}`;
+    }
     return null;
   }
 
@@ -166,18 +174,34 @@ export function CampaignForm({
       if (await wallet.getChangeAddress() !== address) {
         throw new Error("Cambiaste de cuenta. Volvé a conectar tu billetera.");
       }
-      const fields = { shop, neighborhood, purpose, amount: targetLovelace.toString(), bonus: extra * 100, days, weeks, address };
+      const uploads = await Promise.all(photos.map(async ({ file, alt }) => {
+        if (!file) throw new Error("Elegí un archivo para cada foto.");
+        return { file, alt: alt.trim(), digest: await photoDigest(file) };
+      }));
+      if (new Set(uploads.map(({ digest }) => digest)).size !== uploads.length) {
+        throw new Error("Quitá las fotos repetidas antes de enviar la solicitud.");
+      }
+      const fields = { shop, neighborhood, purpose, amount: targetLovelace.toString(), bonus: extra * 100, days, weeks, address,
+        photos: uploads.map(({ alt, digest }) => ({ alt, digest })) };
       const snapshot = JSON.stringify(fields);
       if (attempted.current?.fields !== snapshot) attempted.current = { fields: snapshot, id: crypto.randomUUID() };
       const input = { ...fields, operation: "request-opening", id: attempted.current.id };
       const { expires, message } = await adelantoApi<{ expires: number; message: string }>("", input);
+      setProgress("Confirmá la solicitud en tu billetera…");
       const proof = await wallet.signData(message, address);
-      const { id } = await adelantoApi<{ id: string }>("", { ...input, expires, proof });
+      const signed = { ...input, expires, proof };
+      for (const [index, { file }] of uploads.entries()) {
+        setProgress(`Subiendo foto ${index + 1} de ${uploads.length}…`);
+        await sendPhotoEdit(signed, file);
+      }
+      setProgress(undefined);
+      const { id } = await adelantoApi<{ id: string }>("", signed);
       router.replace(`/comercio/crear?solicitud=${id}`);
     } catch (error) {
       const failure = error as { message?: string; info?: string; code?: number };
       setError(failure.code === 2 ? "Se canceló la firma en la billetera." :
         failure.info || failure.message || "No se pudo enviar la solicitud.");
+      setProgress(undefined);
       setBusy(false);
     }
   }
@@ -291,6 +315,34 @@ export function CampaignForm({
             canjean todos juntos.
           </p>
         </Step>
+        <section className="flex min-w-0 flex-col gap-space-md border border-primary-container bg-surface-container-lowest p-space-md xl:col-span-2">
+          <h2 className="font-headline-md text-headline-md text-primary">Fotos del comercio</h2>
+          <p className="font-body-sm text-body-sm text-on-surface-variant">
+            Podés agregar hasta {MAX_CAMPAIGN_IMAGES} fotos. La primera será la portada cuando se publique la campaña.
+          </p>
+          {photos.length > 0 && (
+            <div className="grid gap-space-md sm:grid-cols-2">
+              {photos.map((photo, index) => (
+                <fieldset key={photo.id} className="flex min-w-0 flex-col gap-space-sm border border-outline-variant p-space-sm">
+                  <legend className="px-space-xs font-label-md text-label-md">{index === 0 ? "Portada" : `Foto ${index + 1}`}</legend>
+                  <PhotoFields value={photo} disabled={busy} onChange={value => setPhotos(previous =>
+                    previous.map(item => item.id === photo.id ? { ...value, id: item.id } : item))} />
+                  <button type="button" className="self-start underline" disabled={busy}
+                    aria-label={index === 0 ? "Quitar portada" : `Quitar foto ${index + 1}`}
+                    onClick={() => setPhotos(previous => previous.filter(item => item.id !== photo.id))}>
+                    Quitar foto
+                  </button>
+                </fieldset>
+              ))}
+            </div>
+          )}
+          {photos.length < MAX_CAMPAIGN_IMAGES && (
+            <button type="button" className={`${BUTTON_STYLE.secondary} self-start`} disabled={busy}
+              onClick={() => setPhotos([...photos, { id: crypto.randomUUID(), file: null, alt: "" }])}>
+              Agregar foto
+            </button>
+          )}
+        </section>
       </div>
       <aside className="flex min-w-0 flex-col gap-space-md lg:sticky lg:top-space-lg">
         <section
@@ -320,6 +372,7 @@ export function CampaignForm({
           <button type="button" className={BUTTON_STYLE.primary} disabled={busy} onClick={() => void publish()}>
             {busy ? "Enviando solicitud…" : "Enviar campaña a revisión"}
           </button>
+          {progress && <p role="status">{progress}</p>}
           <p className="font-body-sm text-body-sm text-on-surface-variant">
             La campaña queda pendiente hasta que Adelanto la apruebe y firmes la apertura.
           </p>

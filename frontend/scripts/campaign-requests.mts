@@ -8,6 +8,7 @@ import {
 } from "cardano-hackathon-off-chain/node";
 import { chainOf, storageFor } from "../lib/storage";
 import { StorageUnavailable } from "../lib/storage/types";
+import { openingPhotos } from "../lib/campaign-request";
 import { z } from "zod";
 
 const day = 86_400_000;
@@ -77,7 +78,10 @@ export async function campaignRequests(env: CardanoConnectionEnv, args: string[]
   await storage.drafts.create({
     chain, id: approval, campaign: id, operation: "open", stage: "payer", merchant: shop,
     expires, version: 0, updated: Date.now(), tx: opening.toJSON(),
-    publication: { deployment: campaign.deployment, presentation: { shop, neighborhood, purpose, photo: null, photoAlt: "" } },
+    publication: {
+      deployment: campaign.deployment, openingPhotos: openingPhotos(chain, request),
+      presentation: { shop, neighborhood, purpose, photo: null, photoAlt: "" },
+    },
   });
   await storage.requests.approve(id, draftId, approval);
   console.log(JSON.stringify({ request: id, expires: new Date(expires).toISOString(), path: `/comercio/crear?solicitud=${id}` }));

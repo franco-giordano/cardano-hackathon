@@ -32,6 +32,7 @@ const STROKES = {
     </>
   ),
   done: <path d="m5 12.5 4.5 4.5L19 7.5" />,
+  chevron: <path d="m9 6 6 6-6 6" />,
   // A padlock: something the shop cannot choose yet.
   lock: (
     <>

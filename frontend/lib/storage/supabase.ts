@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { z } from "zod";
 import { campaignRequest, type CampaignRequest } from "../campaign-request";
-import { CAMPAIGN_IMAGES_BUCKET, storedPhoto, type StoredPhoto } from "../campaign-media";
+import { CAMPAIGN_IMAGES_BUCKET, CAMPAIGN_REQUEST_IMAGES_BUCKET, storedPhoto, type StoredPhoto } from "../campaign-media";
 import { createClient } from "@supabase/supabase-js";
 import type { Database, Json, Tables, TablesInsert } from "./database.types";
 import { change, StorageConflict, StorageUnavailable, type AdelantoStorage, type Draft, type Presentation, type Publication, type Submission } from "./types";
@@ -62,8 +62,26 @@ export function supabase(url: string, secret: string, chain: string) {
     return data && submissionOf(data);
   };
   const images = db.storage.from(CAMPAIGN_IMAGES_BUCKET);
+  const requestImages = db.storage.from(CAMPAIGN_REQUEST_IMAGES_BUCKET);
+
+  async function copyRequestPhoto(path: string) {
+    const { error } = await requestImages.copy(path, path, { destinationBucket: CAMPAIGN_IMAGES_BUCKET });
+    if (error && !(await images.exists(path)).data) throw new StorageUnavailable("Supabase image copy failed.");
+  }
+
   return {
     media: {
+      async stage(path: string, bytes: Buffer) {
+        const { error } = await requestImages.upload(path, new Uint8Array(bytes), { contentType: "image/webp" });
+        if (error && !(await requestImages.exists(path)).data) throw new StorageUnavailable("Supabase image upload failed.");
+      },
+      async staged(path: string) {
+        try {
+          return (await requestImages.exists(path)).data;
+        } catch {
+          throw new StorageUnavailable("Supabase image lookup failed.");
+        }
+      },
       async get(id: string) {
         const { data, error } = await db.from("campaigns").select("gallery, gallery_revision")
           .eq("chain", chain).eq("id", id).maybeSingle();
@@ -114,9 +132,21 @@ export function supabase(url: string, secret: string, chain: string) {
       async register(id, value) {
         const { shop, neighborhood, purpose, photo, photoAlt } = value.presentation;
         const presentation = { shop, neighborhood, purpose, photo, photo_alt: photoAlt };
+        const gallery = value.openingPhotos?.length ? value.openingPhotos : undefined;
+        const paths = gallery?.map(({ path }) => path);
+        if (paths && !await getCampaign(id)) {
+          await Promise.all(paths.map(copyRequestPhoto));
+        }
         const { error } = await db.from("campaigns")
-          .insert({ chain, id, deployment: value.deployment, ...presentation });
-        if (!error) return "created";
+          .insert({ chain, id, deployment: value.deployment, ...presentation, gallery, gallery_revision: gallery && randomUUID() });
+        if (!error) {
+          if (paths) {
+            // The gallery is durable. A cleanup failure must not block the opening.
+            const removed = await requestImages.remove(paths).catch(() => null);
+            if (!removed || removed.error) console.error("Supabase could not delete staged campaign images");
+          }
+          return "created";
+        }
         if (error.code !== "23505") check(error);
         const previous = await getCampaign(id);
         if (!previous) throw new StorageUnavailable();

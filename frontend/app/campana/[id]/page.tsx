@@ -1,11 +1,11 @@
 "use client";
 
 import { Suspense, useState } from "react";
-import Image from "next/image";
 import Link from "next/link";
 import { useParams } from "next/navigation";
 
 import { CampaignEditor } from "@/components/campaign-editor";
+import { CampaignCover } from "@/components/campaign-cover";
 import { GoalBar, Stamp } from "@/components/bars";
 import { TransactionStatus, useChainCampaigns, useTransaction } from "@/components/chain-hooks";
 import { Header, Page } from "@/components/header";
@@ -22,7 +22,6 @@ function Content({ campaign, own, ownError, refresh }: {
   ownError?: string;
   refresh: () => void;
 }) {
-  const [cover, ...photos] = campaign.photos;
   const progress = Number(BigInt(campaign.raised) * 100n / BigInt(campaign.target));
   const deadline = formatDateTime(campaign.deadline);
   const vestingLength = scheduleLength(campaign.vesting);
@@ -40,13 +39,9 @@ function Content({ campaign, own, ownError, refresh }: {
     <div className="flex flex-col gap-space-lg lg:grid lg:grid-cols-[minmax(0,1fr)_26rem] lg:items-start lg:gap-x-space-xl">
       <div className="contents lg:flex lg:flex-col lg:gap-space-lg">
         <section className="flex flex-col gap-space-md">
-          {cover && (
-            <div className="border border-primary-container bg-surface-container-lowest p-space-xs">
-              <Image src={cover.url} alt={cover.alt} width={960} height={640}
-                sizes="(min-width: 96rem) 50rem, (min-width: 80rem) 42rem, (min-width: 64rem) 34rem, (max-width: 28rem) 100vw, 28rem"
-                priority className="block h-56 w-full object-cover lg:aspect-[3/2] lg:h-auto" />
-            </div>
-          )}
+          <CampaignCover key={campaign.id} photos={campaign.photos} shop={campaign.shop} eager
+            sizes="(min-width: 96rem) 50rem, (min-width: 80rem) 42rem, (min-width: 64rem) 34rem, (max-width: 28rem) 100vw, 28rem"
+            className="h-56 w-full border border-primary-container lg:aspect-[3/2] lg:h-auto" />
           <div className="flex flex-col gap-space-xs">
             <h1 className="font-headline-lg text-headline-lg text-primary lg:text-display-lg">{campaign.shop}</h1>
             <p className="font-body-sm text-body-sm text-on-surface-variant">{campaign.neighborhood}</p>
@@ -54,16 +49,6 @@ function Content({ campaign, own, ownError, refresh }: {
           </div>
         </section>
 
-        {photos.length > 0 && (
-          <ul aria-label="Fotos de la campaña" className="grid grid-cols-2 gap-space-sm">
-            {photos.map(photo => (
-              <li key={photo.path}>
-                <Image src={photo.url} alt={photo.alt} width={960} height={640}
-                  sizes="(min-width: 64rem) 25vw, 50vw" className="aspect-[3/2] w-full object-cover" />
-              </li>
-            ))}
-          </ul>
-        )}
         {own?.isMerchant && <CampaignEditor key={own.id} campaign={own} refresh={refresh} />}
 
         {/* On a phone it follows the voucher; from `lg` up it takes the wide
@@ -93,6 +78,9 @@ function Content({ campaign, own, ownError, refresh }: {
           </div>
           <GoalBar percent={progress} />
           <p>Meta informativa · cierre {deadline}</p>
+          <p className="font-headline-sm text-headline-sm text-stamp-red">
+            +{formatPercent(BigInt(campaign.bonusBps))} % en créditos
+          </p>
           {campaign.status === "settled" && <Stamp>Liquidada</Stamp>}
           {campaign.status === "cancelled" && <Stamp>Cancelada</Stamp>}
         </section>

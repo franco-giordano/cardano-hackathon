@@ -6,6 +6,8 @@ import { join } from "node:path";
 import { test } from "node:test";
 import sharp from "sharp";
 import { normalizeCampaignImage } from "../campaign-image-server";
+import { CAMPAIGN_REQUEST_IMAGES_BUCKET } from "../campaign-media";
+import { campaignRequest, openingPhotos } from "../campaign-request";
 import { sendDraft } from "../submission";
 import { storageConfig } from "./config";
 import { importCampaigns } from "./import-campaigns";
@@ -156,6 +158,48 @@ test("Supabase gallery survives reconnects and rejects anonymous writes and stal
     await assert.rejects(first.media.save(id, saved.revision, [photo]), StorageConflict);
   } finally {
     await first.media.remove(path);
+  }
+});
+
+test("opening photos stay private until registration and retries preserve gallery edits", { skip: !url || !secret }, async () => {
+  const chain = `devnet-${Date.now()}`;
+  const store = supabase(url!, secret!, chain);
+  const request = campaignRequest.parse({ id: randomUUID(), shop: "Café", neighborhood: "Palermo", purpose: "Para el horno",
+    address: "test address", amount: "1000000", days: 15, weeks: 4, bonus: 3000,
+    photos: [{ digest: "a".repeat(64), alt: "Entrada" }, { digest: "b".repeat(64), alt: "Mostrador" }],
+  });
+  const photos = openingPhotos(chain, request);
+  const publication = { ...campaign, openingPhotos: photos };
+  const bytes = await sharp({ create: { width: 2, height: 2, channels: 3, background: "blue" } }).webp().toBuffer();
+  try {
+    assert.equal(await store.media.staged(photos[0].path), false);
+    for (const { path } of photos) {
+      await store.media.stage(path, bytes);
+      await store.media.stage(path, bytes);
+      assert.equal(await store.media.staged(path), true);
+      assert.equal((await fetch(store.media.publicUrl(path))).ok, false);
+      assert.equal((await fetch(`${url}/storage/v1/object/public/${CAMPAIGN_REQUEST_IMAGES_BUCKET}/${path}`)).ok, false);
+    }
+    await store.requests.create(request);
+    assert.deepEqual((await store.requests.get(request.id))?.request, request);
+    assert.equal(await store.media.get(request.id), null);
+    assert.equal(await store.campaigns.register(request.id, publication), "created");
+    const gallery = await store.media.get(request.id);
+    assert.ok(gallery?.revision);
+    assert.deepEqual(gallery.photos, photos);
+    for (const { path } of photos) {
+      const download = await fetch(store.media.publicUrl(path));
+      assert.equal(download.status, 200);
+      assert.deepEqual(Buffer.from(await download.arrayBuffer()), bytes);
+      assert.equal(await store.media.staged(path), false);
+    }
+    await store.media.save(request.id, gallery.revision, [photos[1]]);
+    await store.media.remove(photos[0].path);
+    assert.equal(await store.campaigns.register(request.id, publication), "skipped");
+    assert.deepEqual((await store.media.get(request.id))?.photos, [photos[1]]);
+    assert.equal((await fetch(store.media.publicUrl(photos[0].path))).ok, false);
+  } finally {
+    await Promise.all(photos.map(({ path }) => store.media.remove(path)));
   }
 });
 

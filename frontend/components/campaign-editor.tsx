@@ -3,70 +3,30 @@
 import { useRef, useState, type FormEvent } from "react";
 
 import { BUTTON_STYLE } from "@/lib/styles";
-import { IMAGE_TYPES, MAX_CAMPAIGN_IMAGES, MAX_IMAGE_BYTES, type CampaignEdit, type EditChallenge } from "@/lib/campaign-media";
+import { MAX_CAMPAIGN_IMAGES, type CampaignEdit, type EditChallenge } from "@/lib/campaign-media";
 import type { ChainCampaign } from "@/lib/adelanto-live";
+import { photoDigest, PhotoFields, photoSelectionError, sendPhotoEdit, type PhotoSelection } from "./campaign-photo-fields";
 import { useWallet, type Connection } from "./wallet-context";
 
 const route = "/api/adelanto/media";
 const inputStyle = "w-full border border-primary-container bg-surface px-space-sm py-space-xs";
-export type PhotoSelection = { file: File | null; alt: string };
-
-async function request<T>(body: BodyInit, contentType?: string): Promise<T> {
-  const response = await fetch(route, { method: "POST", body, headers: contentType ? { "Content-Type": contentType } : undefined });
-  const result = await response.json().catch(() => null);
-  if (!response.ok) {
-    throw new Error(result?.error ?? (response.status === 413 ? "La imagen supera el tamaño permitido." : "No se pudo guardar."));
-  }
-  return result;
-}
 
 async function editCampaign(id: string, { address, wallet }: Connection, edit: CampaignEdit, file?: File) {
   if (await wallet.getChangeAddress() !== address) throw new Error("Cambiaste de cuenta. Volvé a conectar tu billetera.");
   const input = { id, address, edit };
-  const { revision, expires, message } = await request<EditChallenge>(JSON.stringify(input), "application/json");
+  const response = await fetch(route, { method: "POST", body: JSON.stringify(input), headers: { "Content-Type": "application/json" } });
+  const challenge = await response.json().catch(() => null);
+  if (!response.ok) throw new Error(challenge?.error ?? "No se pudo preparar la edición.");
+  const { revision, expires, message }: EditChallenge = challenge;
   const proof = await wallet.signData(message, address);
-  const body = new FormData();
-  body.set("payload", JSON.stringify({ ...input, revision, expires, proof }));
-  if (file) body.set("image", file);
-  await request(body);
+  await sendPhotoEdit({ ...input, revision, expires, proof }, file);
 }
 
-export function photoSelectionError(file: File, alt: string): string | undefined {
-  if (!file.size || file.size > MAX_IMAGE_BYTES || !IMAGE_TYPES.some(type => type === file.type)) {
-    return "Elegí una imagen JPEG, PNG o WebP de hasta 4 MiB.";
-  }
-  if (!alt.trim() || alt.trim().length > 200) return "Escribí un texto alternativo para la foto.";
-}
-
-export async function uploadCampaignPhoto(id: string, connection: Connection, { file, alt }: PhotoSelection) {
+async function uploadCampaignPhoto(id: string, connection: Connection, { file, alt }: PhotoSelection) {
   if (!file) throw new Error("Elegí una foto.");
   const problem = photoSelectionError(file, alt);
   if (problem) throw new Error(problem);
-  const bytes = new Uint8Array(await crypto.subtle.digest("SHA-256", await file.arrayBuffer()));
-  const digest = Array.from(bytes, value => value.toString(16).padStart(2, "0")).join("");
-  await editCampaign(id, connection, { kind: "upload", alt, digest }, file);
-}
-
-export function PhotoFields({ value, onChange, disabled }: {
-  value: PhotoSelection;
-  onChange: (value: PhotoSelection) => void;
-  disabled: boolean;
-}) {
-  return (
-    <>
-      <label className="flex flex-col gap-space-xs">
-        Foto (JPEG, PNG o WebP, hasta 4 MiB)
-        <input className={inputStyle} type="file" accept={IMAGE_TYPES.join(",")} disabled={disabled}
-          onChange={event => onChange({ ...value, file: event.target.files?.[0] ?? null })} />
-      </label>
-      <label className="flex flex-col gap-space-xs">
-        Texto alternativo
-        <input className={inputStyle} value={value.alt} maxLength={200} disabled={disabled}
-          onChange={event => onChange({ ...value, alt: event.target.value })}
-          placeholder="Describí qué se ve en la foto" />
-      </label>
-    </>
-  );
+  await editCampaign(id, connection, { kind: "upload", alt, digest: await photoDigest(file) }, file);
 }
 
 export function CampaignEditor({ campaign, refresh }: { campaign: ChainCampaign; refresh: () => void }) {

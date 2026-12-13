@@ -32,3 +32,12 @@ export function formatBalance(lovelace: bigint): string {
 export function formatPercent(bps: bigint): string {
   return twoDecimals.format(Number(bps) / 100).replace(/,00$/, "");
 }
+
+export function formatTimeUntil(deadline: number, now: number): string {
+  const minutes = Math.floor((deadline - now) / 60_000);
+  if (deadline <= now) return "Cerró";
+  if (minutes < 1) return "Cierra en menos de 1 min";
+  if (minutes < 60) return `Cierra en ${minutes} min`;
+  if (minutes < 1_440) return `Cierra en ${Math.floor(minutes / 60)} h`;
+  return `Cierra en ${Math.floor(minutes / 1_440)} d`;
+}

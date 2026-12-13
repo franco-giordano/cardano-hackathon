@@ -17,7 +17,7 @@ import type {
   VestingSchedule,
 } from "./adelanto-live";
 import { z } from "zod";
-import { campaignRequest, type CampaignRequestStatus } from "./campaign-request";
+import { campaignRequest, openingPhotos, type CampaignRequestStatus } from "./campaign-request";
 import { chainOf, storageFor, workspace } from "./storage";
 import { type Draft } from "./storage/types";
 import { sendDraft } from "./submission";
@@ -401,7 +401,7 @@ async function requestNetwork() {
   return { network, publicNetwork: networkOf(env), chain: chainOf(network) };
 }
 
-export async function requestOpening(body: RequestBody, origin: string) {
+async function openingRequestContext(body: RequestBody, origin: string) {
   const parsed = campaignRequest.safeParse(body);
   if (!parsed.success) throw new AdelantoError("Revisá los datos de la campaña.");
   const request = parsed.data;
@@ -409,18 +409,39 @@ export async function requestOpening(body: RequestBody, origin: string) {
   keyOfAddress(request.address, publicNetwork);
   const message = (expires: number) => "Adelanto · Solicitar campaña\n" +
     JSON.stringify({ origin, chain, expires, ...request });
-  if (body.proof === undefined) {
-    const expires = Date.now() + requestLifetime;
-    return { expires, message: message(expires) };
-  }
+  return { request, chain, message };
+}
+
+async function signedOpeningRequest(body: RequestBody, context: Awaited<ReturnType<typeof openingRequestContext>>) {
   const signed = requestProof.safeParse(body);
   if (!signed.success) throw new AdelantoError("La firma de la billetera no es válida.", 403);
   const { expires, proof } = signed.data;
   if (expires <= Date.now() || expires > Date.now() + requestLifetime ||
-      !await checkSignature(message(expires), proof, request.address).catch(() => false)) {
+      !await checkSignature(context.message(expires), proof, context.request.address).catch(() => false)) {
     throw new AdelantoError("La firma venció o no corresponde a la billetera.", 403);
   }
-  const { requests } = storageFor(chain);
+  return storageFor(context.chain);
+}
+
+export async function openingPhotoContext(body: RequestBody, origin: string, digest: string) {
+  const context = await openingRequestContext(body, origin);
+  const { request, chain } = context;
+  const index = request.photos?.findIndex(photo => photo.digest === digest) ?? -1;
+  if (index < 0) throw new AdelantoError("La foto no coincide con la solicitud firmada.", 403);
+  const { media } = await signedOpeningRequest(body, context);
+  return { media, path: openingPhotos(chain, request)[index].path };
+}
+
+export async function requestOpening(body: RequestBody, origin: string) {
+  const context = await openingRequestContext(body, origin);
+  const { request, chain, message } = context;
+  if (body.proof === undefined) {
+    const expires = Date.now() + requestLifetime;
+    return { expires, message: message(expires) };
+  }
+  const { requests, media } = await signedOpeningRequest(body, context);
+  const uploaded = await Promise.all(openingPhotos(chain, request).map(({ path }) => media.staged(path)));
+  if (uploaded.includes(false)) throw new AdelantoError("Faltan fotos por subir. Volvé a enviar la solicitud.");
   await requests.create(request);
   return { id: request.id };
 }

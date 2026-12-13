@@ -25,20 +25,12 @@ function Stat({ name, children }: { name: string; children: React.ReactNode }) {
 
 function Contributions({ campaign }: { campaign: ChainCampaign }) {
   const { receipts } = campaign;
+  const balance = BigInt(campaign.balance);
   if (receipts.length === 0) {
     // A vesting output leaves the chain with its last claim, so having none
     // does not mean the wallet never contributed.
-    return (
-      <>
-        <p>Esta billetera no tiene aportes con créditos por retirar en esta campaña.</p>
-        {BigInt(campaign.balance) > 0n && (
-          <p>
-            Tenés {formatCredits(campaign.balance, DECIMALS)} créditos de este comercio.{" "}
-            <Link href="/mis-creditos" className="underline">Ver mis créditos</Link>
-          </p>
-        )}
-      </>
-    );
+    return <p>{balance > 0n ? "No te quedan créditos por retirar en esta campaña." :
+      "Esta billetera no tiene aportes con créditos por retirar en esta campaña."}</p>;
   }
   const available = sumReceipts(receipts, "available");
   const pendingActivation = campaign.status === "settled" && receipts.some(({ kind }) => kind === "receipt");
@@ -85,6 +77,7 @@ export function YourContribution({ campaign, error, className = "" }: {
   className?: string;
 }) {
   const { state, reconnecting } = useWallet();
+  const balance = BigInt(campaign?.balance ?? "0");
   return (
     <section className={`@container flex flex-col gap-space-sm border border-primary-container bg-surface-container-lowest p-space-md ${className}`}>
       <h2 className="font-headline-sm text-headline-sm text-primary">Tu aporte</h2>
@@ -93,7 +86,20 @@ export function YourContribution({ campaign, error, className = "" }: {
           ? <p role="status">Buscando tu billetera…</p>
           : <p>Conectá tu billetera para ver cuánto aportaste y cuántos créditos vas a tener cada día.</p>
       ) : error ? <p role="alert">{error}</p>
-        : campaign ? <Contributions campaign={campaign} />
+        : campaign ? (
+          <>
+            {balance > 0n && (
+              <div className="flex flex-wrap items-center justify-between gap-space-sm border border-on-secondary-fixed bg-secondary-container p-space-md text-on-secondary-fixed">
+                <div>
+                  <p className="font-label-md text-label-md">Disponibles para gastar</p>
+                  <p className="font-headline-sm text-headline-sm tabular-nums">{formatCredits(balance)} créditos</p>
+                </div>
+                <Link href={`/canjear/${campaign.id}`} className={BUTTON_STYLE.primary}>Canjear créditos</Link>
+              </div>
+            )}
+            <Contributions campaign={campaign} />
+          </>
+        )
         : <p role="status">Buscando tus aportes…</p>}
     </section>
   );
