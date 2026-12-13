@@ -3,7 +3,7 @@ import { randomUUID } from "node:crypto";
 import { mkdtemp, readFile, readdir, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { test } from "node:test";
+import { test, type TestContext } from "node:test";
 import sharp from "sharp";
 import { normalizeCampaignImage } from "../campaign-image-server";
 import { CAMPAIGN_REQUEST_IMAGES_BUCKET } from "../campaign-media";
@@ -18,6 +18,130 @@ const ref = { txHash: "a".repeat(64), outputIndex: 0 };
 const settings = { seedUtxo: ref, authKeyHash: "b".repeat(56), applyDelay: 60_000 };
 const deployment = { campaignSettings: settings, registry: settings, merchantSeed: ref };
 const campaign = normalize("cafe-lo-de-marta", deployment);
+
+function submissionFixture(t: TestContext, changes: Partial<Draft> = {}) {
+  const now = Date.now();
+  const draft: Draft = {
+    id: randomUUID(), chain: "preprod", campaign: "cafe", operation: "redeem", merchant: "Café",
+    stage: "submitting", expires: now + 60_000, version: 2, updated: now,
+    tx: { kind: "BuiltTx", version: 1, txHash: ref.txHash, built: {}, witnesses: "82" },
+    ...changes,
+  };
+  const record = { hash: draft.tx.txHash, campaign: draft.campaign, draft: draft.id, status: "submitting" as const };
+  const storage = {
+    campaigns: {
+      list: async () => [], get: async () => null,
+      register: t.mock.fn<CampaignStore["register"]>(async () => "created"),
+    },
+    drafts: {
+      create: async () => {}, get: t.mock.fn<YapaStorage["drafts"]["get"]>(async () => draft),
+      update: t.mock.fn<YapaStorage["drafts"]["update"]>(async (previous, stage, tx) =>
+        ({ ...previous, stage, tx, version: previous.version + 1 })),
+      cleanup: async () => 0,
+    },
+    submissions: {
+      get: t.mock.fn<YapaStorage["submissions"]["get"]>(async () => record),
+      begin: t.mock.fn<YapaStorage["submissions"]["begin"]>(async () => record),
+      finish: t.mock.fn<YapaStorage["submissions"]["finish"]>(async (_, status) => ({ ...record, status })),
+      revision: async () => "0",
+    },
+  } satisfies YapaStorage;
+  const lookup = t.mock.fn<Parameters<typeof sendDraft>[0]["lookup"]>(async () => "missing");
+  const send = t.mock.fn<Parameters<typeof sendDraft>[0]["send"]>(async () => {});
+  return { draft, now, storage, lookup, send };
+}
+
+test("an opening publishes its metadata before sending the signed transaction", async t => {
+  const fixture = submissionFixture(t, { operation: "open", publication: campaign });
+  const { draft, storage, lookup, send } = fixture;
+  const events: string[] = [];
+  storage.campaigns.register.mock.mockImplementationOnce(async (id, publication) => {
+    assert.equal(id, draft.campaign);
+    assert.deepEqual(publication, campaign);
+    events.push("publish");
+    return "created";
+  });
+  send.mock.mockImplementationOnce(async tx => {
+    assert.deepEqual(tx, draft.tx);
+    events.push("send");
+  });
+
+  assert.equal(await sendDraft({ ...fixture, recovering: false }), "submitted");
+  assert.deepEqual(events, ["publish", "send"]);
+  assert.equal(lookup.mock.callCount(), 0);
+  assert.deepEqual(storage.submissions.finish.mock.calls.map(call => call.arguments), [[draft.tx.txHash, "submitted"]]);
+  assert.deepEqual(storage.drafts.update.mock.calls.map(call => call.arguments), [[draft, "submitted", draft.tx]]);
+});
+
+test("recovery gives the first sender time to complete before resending a missing transaction", async t => {
+  const fixture = submissionFixture(t);
+  const { draft, storage, lookup, send } = fixture;
+  assert.equal(await sendDraft({ ...fixture, recovering: true }), "busy");
+  assert.deepEqual(lookup.mock.calls.map(call => call.arguments), [[draft.tx.txHash]]);
+  assert.equal(storage.drafts.update.mock.callCount(), 0);
+  assert.equal(send.mock.callCount(), 0);
+});
+
+test("a stale worker cannot send after another worker advances the draft version", async t => {
+  const fixture = submissionFixture(t);
+  const { draft, storage, send } = fixture;
+  storage.drafts.get.mock.mockImplementationOnce(async () => ({ ...draft, version: draft.version + 1 }));
+  assert.equal(await sendDraft({ ...fixture, recovering: false }), "busy");
+  assert.equal(send.mock.callCount(), 0);
+  assert.equal(storage.submissions.finish.mock.callCount(), 0);
+});
+
+test("a transport error can be reconciled by looking up the submitted hash", async t => {
+  const fixture = submissionFixture(t);
+  const { draft, storage, send, lookup } = fixture;
+  send.mock.mockImplementationOnce(async () => { throw new Error("Connection closed"); });
+  lookup.mock.mockImplementationOnce(async () => "included");
+  assert.equal(await sendDraft({ ...fixture, recovering: false }), "submitted");
+  assert.deepEqual(lookup.mock.calls.map(call => call.arguments), [[draft.tx.txHash]]);
+  assert.deepEqual(storage.submissions.finish.mock.calls[0]?.arguments, [draft.tx.txHash, "included"]);
+  assert.deepEqual(storage.drafts.update.mock.calls.map(call => call.arguments), [[draft, "submitted", draft.tx]]);
+});
+
+test("a finish conflict succeeds only if another worker already marked the draft submitted", async t => {
+  const fixture = submissionFixture(t);
+  const { draft, storage, send } = fixture;
+  const conflict = new StorageConflict();
+  storage.drafts.update.mock.mockImplementation(async () => { throw conflict; });
+  send.mock.mockImplementationOnce(async () => {
+    storage.drafts.get.mock.mockImplementationOnce(async () => ({ ...draft, stage: "submitted" }));
+  });
+  assert.equal(await sendDraft({ ...fixture, recovering: false }), "submitted");
+
+  await assert.rejects(sendDraft({ ...fixture, recovering: false }), error => error === conflict);
+});
+
+test("Supabase draft updates are scoped to the chain, current stage, and version", async t => {
+  const { draft } = submissionFixture(t);
+  const updatedAt = draft.updated + 1_000;
+  const row = {
+    id: draft.id, chain: draft.chain, campaign_id: draft.campaign, operation: draft.operation,
+    merchant: draft.merchant, stage: "submitted", amount: null, publication: null, tx: draft.tx,
+    version: draft.version + 1, expires_at: new Date(draft.expires).toISOString(),
+    updated_at: new Date(updatedAt).toISOString(),
+  };
+  const fetch = t.mock.method(globalThis, "fetch", async () => Response.json([]));
+  fetch.mock.mockImplementationOnce(async () => Response.json([row]));
+  const { drafts } = supabase("https://storage.example.test", "test", draft.chain);
+  const updated = await drafts.update(draft, "submitted", draft.tx);
+  assert.deepEqual(updated, {
+    ...draft, stage: "submitted", version: draft.version + 1, updated: updatedAt,
+    amount: undefined, publication: undefined,
+  });
+  const [request, init] = fetch.mock.calls[0].arguments;
+  const url = new URL(String(request));
+  assert.equal(url.pathname, "/rest/v1/transaction_drafts");
+  assert.deepEqual(Object.fromEntries(url.searchParams), {
+    chain: "eq.preprod", id: `eq.${draft.id}`, stage: "eq.submitting", version: `eq.${draft.version}`, select: "*",
+  });
+  assert.equal(init?.method, "PATCH");
+  assert.deepEqual(JSON.parse(String(init?.body)), { stage: "submitted", tx: draft.tx, version: draft.version + 1 });
+  await assert.rejects(drafts.update(draft, "submitted", draft.tx), StorageConflict);
+});
 
 async function contracts(storeFor: (chain: string) => YapaStorage) {
   const prefix = Date.now().toString();
