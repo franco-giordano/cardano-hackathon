@@ -19,11 +19,12 @@ import {
 import { bundledBlueprint, findValidator, LANGUAGE_VERSION } from "./blueprint.js";
 import { BPS, merchantPayout, protocolFee } from "./math.js";
 import {
-  chainTime, findSettingsUtxo, type SettingsDeployment, settingsParams, type SettingsRef, settingsRefFor,
+  chainTime, findSettingsUtxo, isLogicRegistered, type SettingsDeployment, settingsParams, type SettingsRef, settingsRefFor,
   settingsScriptFor,
 } from "./settings.js";
 
 type AdelantoProvider = IFetcher & ISubmitter;
+type AddressAwareWallet = TxWallet & { getUsedAddresses?(): Promise<readonly string[]> };
 
 export type AdelantoConnection = { provider: AdelantoProvider; network: NetworkInput };
 export type AdelantoDeployment = {
@@ -46,6 +47,12 @@ export function paymentKey(address: string): string {
 
 function lovelace(utxo: UTxO, unit = "lovelace"): bigint {
   return BigInt(utxo.output.amount.find((asset) => asset.unit === unit)?.quantity ?? 0);
+}
+
+async function paymentAddresses(wallet: AddressAwareWallet, payer: PayerSnapshot) {
+  const used = await wallet.getUsedAddresses?.() ?? [];
+  const addresses = [payer.changeAddress, ...used, ...payer.utxos.map((utxo) => toMeshUtxo(utxo).output.address)];
+  return new Map(addresses.reverse().map(address => [paymentKey(address), address]));
 }
 
 function sameRef(a: TxInput, b: TxInput): boolean {
@@ -217,8 +224,9 @@ export class AdelantoCampaign {
     if (active === this.logicHash) throw new Error("The compiled logic is already active");
     if (proposal) throw new Error("The registry already has a pending proposal");
     const params = settingsParams(this.deployment.registry);
+    const registered = await isLogicRegistered(this.provider, this.logicHash, this.networkId);
     return this.builder.build([
-      certificate.legacyStakeRegistration({ stake: { type: "SCRIPT", value: this.logicHash } }),
+      registered ? [] : certificate.legacyStakeRegistration({ stake: { type: "SCRIPT", value: this.logicHash } }),
       ...registryProposeParts({
         script: settingsScript(params),
         settingsUtxo: utxo,
@@ -303,6 +311,10 @@ export class AdelantoCampaign {
     return offers;
   }
 
+  async readCreditHolders(): Promise<{ address: string; quantity: string }[]> {
+    return this.provider.fetchAssetAddresses(this.creditUnit);
+  }
+
   async readCreditBalance(address: string): Promise<bigint> {
     const addresses = new Set([address, this.creditAddress(paymentKey(address))]);
     const funds = await Promise.all(
@@ -340,7 +352,7 @@ export class AdelantoCampaign {
       referenceInput({ utxo: settingsUtxo }),
       validity({ from: now, until: Math.min(terms.deadline, now + signingWindowMs) }),
       this.mint(mConStr0([]), { [stateToken]: 1n }),
-      this.stateOutput(state),
+      await this.stateOutput(state),
     ]);
   }
 
@@ -362,12 +374,16 @@ export class AdelantoCampaign {
       referenceInput({ utxo: settings }),
       validity({ from: now, until: Math.min(datum.terms.deadline, now + validityMs) }),
       this.mint(mConStr1([]), { [receiptToken]: 1n }),
-      this.receiptOutput({ buyer, principal }, datum.terms.reserve),
-      this.stateOutput({ ...datum, raised, escrow: datum.escrow + principal, receipts: datum.receipts + 1 }),
+      await this.receiptOutput({ buyer, principal }, datum.terms.reserve),
+      await this.stateOutput({ ...datum, raised, escrow: datum.escrow + principal, receipts: datum.receipts + 1 }, lovelace(utxo) - datum.escrow),
     ]);
   }
 
   async settle(wallet: TxWallet): Promise<BuiltTx> {
+    return (await this.prepareSettlement(wallet)).built;
+  }
+
+  async prepareSettlement(wallet: TxWallet) {
     const [{ datum, utxo }, now] = await Promise.all([this.current(), this.now()]);
     if (datum.status.kind !== "fundraising" || now < datum.terms.deadline) {
       throw new Error("Settlement requires a fundraising campaign at or after its deadline");
@@ -376,22 +392,27 @@ export class AdelantoCampaign {
     if (!Number.isSafeInteger(now + terms.vestingDelayMs + terms.vestingDurationMs + 1)) {
       throw new Error("Vesting schedule is out of range");
     }
-    return this.build(wallet, [
+    const built = await this.build(wallet, [
       this.spend(utxo, spendAction.settle),
       validity({ from: now, until: now + validityMs }),
       await this.payAda(utxo, "commission", terms.treasury, protocolFee(escrow, terms.feeBps)),
       await this.payAda(utxo, "merchantProceeds", terms.payout, merchantPayout(escrow, terms.feeBps)),
-      this.stateOutput({ ...datum, status: { kind: "settled", at: now }, escrow: 0n, receipts: 0 }),
+      await this.stateOutput({ ...datum, status: { kind: "settled", at: now }, escrow: 0n, receipts: 0 }, lovelace(utxo) - escrow),
     ]);
+    const committed = built.outputs
+      .filter(({ label }) => label === "campaign" || label === "commission" || label === "merchantProceeds")
+      .reduce((sum, out) => sum + lovelace(toMeshUtxo(out)), 0n);
+    return { built, topUp: committed - lovelace(utxo) };
   }
 
-  async activate(wallet: TxWallet, ref: TxInput): Promise<BuiltTx> {
+  async activate(wallet: AddressAwareWallet, ref: TxInput): Promise<BuiltTx> {
     const [{ datum, utxo }, receipt, now, payer, { params }] = await Promise.all([
       this.current(), this.receipt(ref), this.now(), this.builder.readPayer(wallet), this.builder.chain(),
     ]);
     if (datum.status.kind !== "settled") throw new Error("Coupons can only be activated after settlement");
     const buyer = receipt.datum.buyer;
-    if (buyer !== paymentKey(payer.changeAddress)) throw new Error("Activation requires the buyer wallet");
+    const buyerAddress = (await paymentAddresses(wallet, payer)).get(buyer);
+    if (!buyerAddress) throw new Error("Activation requires the buyer wallet");
     const { terms } = datum;
     const startTime = datum.status.at + terms.vestingDelayMs;
     const endTime = startTime + terms.vestingDurationMs;
@@ -410,7 +431,7 @@ export class AdelantoCampaign {
       this.mint(mConStr1([]), { [creditToken]: face, [receiptToken]: -1n }),
     ];
     if (vested > 0n) {
-      parts.push(await this.tagged(receipt.utxo, "activatedCredits", payer.changeAddress, {
+      parts.push(await this.tagged(receipt.utxo, "activatedCredits", buyerAddress, {
         ...(remaining === 0n ? { lovelace: deposit } : {}),
         [this.creditUnit]: vested,
       }));
@@ -433,13 +454,13 @@ export class AdelantoCampaign {
     return this.build(wallet, parts);
   }
 
-  async cancel(platformWallet: TxWallet): Promise<BuiltTx> {
+  async cancel(platformWallet: AddressAwareWallet): Promise<BuiltTx> {
     const [{ datum, utxo }, settings, now] = await Promise.all([
       this.current(), settingsOutput(this.provider, this.settings), this.now(),
     ]);
     if (datum.status.kind !== "fundraising") throw new Error("Cancellation requires a fundraising campaign");
     const { platform } = decodeCampaignSettings(settings, this.networkId);
-    if (paymentKey((await this.builder.readPayer(platformWallet)).changeAddress) !== platform) {
+    if (!(await paymentAddresses(platformWallet, await this.builder.readPayer(platformWallet))).has(platform)) {
       throw new Error("Cancellation requires the platform wallet");
     }
     return this.build(platformWallet, [
@@ -447,7 +468,7 @@ export class AdelantoCampaign {
       guard.pubKey({ keyHash: platform }),
       referenceInput({ utxo: settings }),
       validity({ until: now + validityMs }),
-      this.stateOutput({ ...datum, status: { kind: "cancelled" } }),
+      await this.stateOutput({ ...datum, status: { kind: "cancelled" } }, lovelace(utxo) - datum.escrow),
     ]);
   }
 
@@ -464,16 +485,16 @@ export class AdelantoCampaign {
         receipt.datum.principal + lovelace(receipt.utxo),
       ),
       this.mint(mConStr1([]), { [receiptToken]: -1n }),
-      this.stateOutput({ ...datum, escrow: datum.escrow - receipt.datum.principal, receipts: datum.receipts - 1 }),
+      await this.stateOutput({ ...datum, escrow: datum.escrow - receipt.datum.principal, receipts: datum.receipts - 1 }, lovelace(utxo) - datum.escrow),
     ]);
   }
 
-  async claim(wallet: TxWallet, ref: TxInput): Promise<BuiltTx> {
+  async claim(wallet: AddressAwareWallet, ref: TxInput): Promise<BuiltTx> {
     const [now, payer] = await Promise.all([this.now(), this.builder.readPayer(wallet)]);
     const lock = (await this.readVestings(now)).find(({ utxo }) => sameRef(utxo.input, ref));
     if (!lock) throw new Error(`Live vesting output ${formatOutputRef(ref)} not found. Run show for its current reference`);
     const { utxo, datum, claimable } = lock;
-    if (datum.beneficiary.hash !== paymentKey(payer.changeAddress)) {
+    if (!(await paymentAddresses(wallet, payer)).has(datum.beneficiary.hash)) {
       throw new Error("Claiming requires the beneficiary wallet");
     }
     if (claimable <= 0n) throw new Error("The vesting output has no credits available to claim");
@@ -483,38 +504,47 @@ export class AdelantoCampaign {
     );
   }
 
-  async redeem(holderWallet: TxWallet, amount: bigint): Promise<BuiltTx> {
+  async redeem(holderWallet: AddressAwareWallet, amount: bigint): Promise<BuiltTx> {
     const [{ datum, utxo }, payer, now] = await Promise.all([
       this.current(), this.builder.readPayer(holderWallet), this.now(),
     ]);
     if (datum.status.kind !== "settled" || amount <= 0n) throw new Error("Can only redeem issued credits on a settled campaign");
-    const holder = paymentKey(payer.changeAddress);
+    const additional = await this.additionalCreditInputs(holderWallet, payer, amount);
+    const holders = [...new Set([
+      paymentKey(payer.changeAddress),
+      ...[...payer.utxos.map(toMeshUtxo), ...additional]
+        .filter((input) => lovelace(input, this.creditUnit) > 0n)
+        .map((input) => paymentKey(input.output.address)),
+    ])];
+    const redeem = holders.length === 1
+      ? spendAction.redeem(holders[0], amount)
+      : spendAction.redeemWallet(holders, amount);
     return this.build(holderWallet, [
-      this.spend(utxo, spendAction.redeem(holder, amount)),
-      guard.pubKey({ keyHash: holder }),
+      this.spend(utxo, redeem),
+      ...holders.map(keyHash => guard.pubKey({ keyHash })),
       guard.pubKey({ keyHash: datum.terms.merchant }),
       validity({ until: now + validityMs }),
-      await this.creditInputs(payer, amount),
+      ...additional.map(utxo => spend.pubKey({ utxo })),
       this.mint(mConStr1([]), { [creditToken]: -amount }),
-      this.stateOutput(datum),
+      await this.stateOutput(datum, lovelace(utxo) - datum.escrow),
     ]);
   }
 
-  async transfer(wallet: TxWallet, recipient: string, amount: bigint): Promise<BuiltTx> {
+  async transfer(wallet: AddressAwareWallet, recipient: string, amount: bigint): Promise<BuiltTx> {
     if (amount <= 0n) throw new Error("Transfer amount must be positive");
     const payer = await this.builder.readPayer(wallet);
     return this.builder.build([
-      await this.creditInputs(payer, amount),
+      ...(await this.additionalCreditInputs(wallet, payer, amount)).map(utxo => spend.pubKey({ utxo })),
       output({ address: recipient, value: { [this.creditUnit]: amount } }),
     ], { payer: wallet });
   }
 
-  async list(wallet: TxWallet, amount: bigint, price: bigint): Promise<BuiltTx> {
+  async list(wallet: AddressAwareWallet, amount: bigint, price: bigint): Promise<BuiltTx> {
     if (amount <= 0n || price <= 0n) throw new Error("Offer amount and price must be positive");
     const payer = await this.builder.readPayer(wallet);
     const seller = paymentKey(payer.changeAddress);
     return this.builder.build([
-      await this.creditInputs(payer, amount),
+      ...(await this.additionalCreditInputs(wallet, payer, amount)).map(utxo => spend.pubKey({ utxo })),
       output({
         address: this.address, value: { [this.creditUnit]: amount },
         datum: { type: "inline", data: offerData({ seller, price }) },
@@ -555,19 +585,20 @@ export class AdelantoCampaign {
 
   // Marketplace outputs use the holder's enterprise address. MeshWallet's
   // default UTxO view only includes its base address.
-  private async creditInputs(payer: PayerSnapshot, amount: bigint) {
+  private async additionalCreditInputs(wallet: AddressAwareWallet, payer: PayerSnapshot, amount: bigint) {
     const known = payer.utxos.map(toMeshUtxo);
-    const holder = paymentKey(payer.changeAddress);
-    const owned = known.filter((utxo) => paymentKey(utxo.output.address) === holder);
-    let missing = amount - owned.reduce((sum, utxo) => sum + lovelace(utxo, this.creditUnit), 0n);
-    const inputs: PartEntry[] = [];
-    if (missing <= 0n) return inputs;
-    const enterprise = await this.provider.fetchAddressUTxOs(this.creditAddress(holder), this.creditUnit);
-    for (const utxo of enterprise) {
-      if (known.some((entry) => sameRef(entry.input, utxo.input))) continue;
-      inputs.push(spend.pubKey({ utxo }));
-      missing -= lovelace(utxo, this.creditUnit);
-      if (missing <= 0n) return inputs;
+    let missing = amount - known.reduce((sum, utxo) => sum + lovelace(utxo, this.creditUnit), 0n);
+    if (missing <= 0n) return [];
+    const inputs: UTxO[] = [];
+    const addresses = await paymentAddresses(wallet, payer);
+    for (const key of addresses.keys()) {
+      const enterprise = await this.provider.fetchAddressUTxOs(this.creditAddress(key), this.creditUnit);
+      for (const utxo of enterprise) {
+        if (known.some(entry => sameRef(entry.input, utxo.input))) continue;
+        inputs.push(utxo);
+        missing -= lovelace(utxo, this.creditUnit);
+        if (missing <= 0n) return inputs;
+      }
     }
     throw new Error("The holder has insufficient issued campaign credits");
   }
@@ -623,15 +654,15 @@ export class AdelantoCampaign {
     return spend.plutus({ utxo, script: this.script, redeemer: { data } });
   }
 
-  private stateOutput(datum: CampaignState) {
-    return output({
-      address: this.address, value: { lovelace: datum.terms.reserve + datum.escrow, [this.stateUnit]: 1n },
+  private stateOutput(datum: CampaignState, reserve = datum.terms.reserve) {
+    return this.fundOutput({
+      address: this.address, value: { lovelace: reserve + datum.escrow, [this.stateUnit]: 1n },
       datum: { type: "inline", data: stateData(datum) }, label: "campaign",
     });
   }
 
   private receiptOutput(datum: CampaignReceipt, deposit: bigint) {
-    return output({
+    return this.fundOutput({
       address: this.address, value: { lovelace: deposit, [this.receiptUnit]: 1n },
       datum: { type: "inline", data: receiptData(datum) }, label: "receipt",
     });
@@ -645,9 +676,14 @@ export class AdelantoCampaign {
     utxo: UTxO, purpose: Parameters<typeof paymentTag>[1], address: string, value: Record<string, bigint>,
   ) {
     const datum = { type: "inline" as const, data: paymentTag(utxo.input, purpose) };
-    const part = output({ address, value, datum });
-    if (value.lovelace === undefined) return part;
+    return this.fundOutput({ address, value, datum, label: purpose });
+  }
+
+  private async fundOutput(params: Parameters<typeof output>[0] & { value: Record<string, bigint> }) {
+    const part = output(params);
+    const ada = params.value.lovelace;
+    if (ada === undefined) return part;
     const minimum = minCoin(part, (await this.builder.chain()).params);
-    return value.lovelace >= minimum ? part : output({ address, value: { ...value, lovelace: minimum }, datum });
+    return ada >= minimum ? part : output({ ...params, value: { ...params.value, lovelace: minimum } });
   }
 }

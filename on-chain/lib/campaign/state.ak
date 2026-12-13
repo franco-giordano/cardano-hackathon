@@ -41,13 +41,14 @@ pub fn check_state(
 ) -> Bool {
   is_state(output, policy) && output.reference_script == None && output.datum == InlineDatum(
     State(datum),
-  ) && assets.lovelace_of(output.value) == datum.terms.reserve + datum.escrow
+  ) && assets.lovelace_of(output.value) >= datum.terms.reserve + datum.escrow
 }
 
 pub fn check_transition(
   tx: Transaction,
   policy: PolicyId,
   next: CampaignDatum,
+  minimum_reserve: Int,
   mint: Pairs<AssetName, Int>,
 ) -> Bool {
   expect [output] = list.filter(tx.outputs, fn(out) { is_state(out, policy) })
@@ -55,7 +56,7 @@ pub fn check_transition(
     output,
     policy,
     next,
-  )
+  ) && assets.lovelace_of(output.value) >= minimum_reserve + next.escrow
 }
 
 pub fn linked_receipt(
@@ -81,7 +82,7 @@ pub fn write_receipt(
   expect [out] = list.filter(tx.outputs, fn(out) { is_receipt(out, policy) })
   out.datum == InlineDatum(Contribution(receipt)) && out.reference_script == None && assets.lovelace_of(
     out.value,
-  ) == deposit
+  ) >= deposit
 }
 
 pub fn tagged_output(
@@ -112,13 +113,17 @@ pub fn check_payment(
 pub fn credit_delta(
   tx: Transaction,
   policy: PolicyId,
-  customer: VerificationKeyHash,
+  holders: List<VerificationKeyHash>,
 ) -> Int {
   let quantity = fn(out: Output) {
-    if out.address.payment_credential == VerificationKey(customer) {
-      assets.quantity_of(out.value, policy, credit_token)
-    } else {
-      0
+    when out.address.payment_credential is {
+      VerificationKey(key) ->
+        if list.has(holders, key) {
+          assets.quantity_of(out.value, policy, credit_token)
+        } else {
+          0
+        }
+      _ -> 0
     }
   }
   let sent = list.foldl(

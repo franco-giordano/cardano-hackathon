@@ -6,9 +6,9 @@ use campaign/types.{
   ActivateReceipt, ActivatedCredits, BuyOffer, CampaignDatum, Cancel, Cancelled,
   Commission, Contribute, Contribution, Create, Fundraising, Listing,
   MerchantProceeds, Offer, PaymentTag, PrincipalRefund, Receipt, Redeem,
-  RefundReceipt, ReturnedOffer, SaleCredits, SalePayment, Settle, Settled, State,
-  Terms, UpdateSupply, UseReceipt, WithdrawOffer, credit_token, receipt_token,
-  state_token,
+  RedeemWallet, RefundReceipt, ReturnedOffer, SaleCredits, SalePayment, Settle,
+  Settled, State, Terms, UpdateSupply, UseReceipt, WithdrawOffer, credit_token,
+  receipt_token, state_token,
 }
 use campaign/vesting
 use cardano/address.{
@@ -404,6 +404,36 @@ fn settlement_tx() {
 
 test settles_below_target_without_spending_receipts() {
   logic_spend(with_delegate(settlement_tx(), version_one), version_one)
+}
+
+test settlement_can_add_ada_to_the_state_reserve() {
+  let tx = settlement_tx()
+  expect [continuing, ..payouts] = tx.outputs
+  let topped_up = Output {
+    ..continuing,
+    value: continuing.value |> assets.add(#"", #"", 100_000),
+  }
+  spend(
+    State(raised()),
+    Settle,
+    state_ref(),
+    Transaction { ..tx, outputs: [topped_up, ..payouts] },
+  )
+}
+
+test settlement_keeps_previous_state_top_ups() fail {
+  let tx = settlement_tx()
+  expect [input] = tx.inputs
+  let topped_up = Output {
+    ..input.output,
+    value: input.output.value |> assets.add(#"", #"", 100_000),
+  }
+  spend(
+    State(raised()),
+    Settle,
+    state_ref(),
+    Transaction { ..tx, inputs: [Input { ..input, output: topped_up }] },
+  )
 }
 
 test accepts_settlement_at_maximum_validity_window() {
@@ -1040,6 +1070,38 @@ test wrong_merchant_cannot_redeem() fail {
     Redeem { holder: other, amount: credit_amount },
     state_ref(),
     Transaction { ..redeem_tx(), extra_signatories: [other, platform] },
+  )
+}
+
+fn wallet_redeem_tx() {
+  let tx = redeem_tx()
+  let extra = Input {
+    output_reference: mock_output_reference(6),
+    output: key_output(buyer, reserve, credit_amount),
+  }
+  Transaction {
+    ..tx,
+    inputs: [extra, ..tx.inputs],
+    mint: assets.from_asset(test_policy_id, credit_token, -2 * credit_amount),
+    extra_signatories: [merchant, buyer, other],
+  }
+}
+
+test redeem_across_two_wallet_payment_keys() {
+  spend(
+    State(settled()),
+    RedeemWallet { holders: [buyer, other], amount: 2 * credit_amount },
+    state_ref(),
+    wallet_redeem_tx(),
+  )
+}
+
+test rejects_redemption_without_all_holder_keys() fail {
+  spend(
+    State(settled()),
+    RedeemWallet { holders: [buyer, other], amount: 2 * credit_amount },
+    state_ref(),
+    Transaction { ..wallet_redeem_tx(), extra_signatories: [merchant, buyer] },
   )
 }
 

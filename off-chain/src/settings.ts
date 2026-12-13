@@ -1,4 +1,4 @@
-import { type IFetcher, resolveScriptHash, type UTxO } from "@meshsdk/core";
+import { type IFetcher, resolveScriptHash, serializeRewardAddress, type UTxO } from "@meshsdk/core";
 import {
   SETTINGS_TOKEN_NAME,
   type SettingsParams,
@@ -79,4 +79,54 @@ export async function findSettingsUtxo(
     settings.policyId + settings.tokenName,
   );
   return utxos.find((u) => u.output.plutusData !== undefined);
+}
+
+type StakeCertificate = { address: string; block_number: number; tx_index: number; cert_index: number };
+
+function compareCertificates(a: StakeCertificate, b: StakeCertificate) {
+  return a.block_number - b.block_number || a.tx_index - b.tx_index || a.cert_index - b.cert_index;
+}
+
+async function latestStakeCertificate(
+  fetcher: Pick<IFetcher, "get">, address: string, kind: "registrations" | "deregistrations",
+) {
+  let latest: StakeCertificate | undefined;
+  const count = 100;
+  for (let page = 0; ; page++) {
+    const rows: StakeCertificate[] = await fetcher.get(`stake/${kind}?page=${page}&count=${count}`);
+    for (const row of rows) {
+      if (row.address === address && (!latest || compareCertificates(row, latest) > 0)) latest = row;
+    }
+    if (rows.length < count) return latest;
+  }
+}
+
+/** Undelegated scripts can have an inactive account while still registered. */
+export async function isLogicRegistered(fetcher: Pick<IFetcher, "get">, hash: string, networkId: number): Promise<boolean> {
+  const address = serializeRewardAddress(hash, true, networkId === 1 ? 1 : 0);
+  let history: unknown;
+  try {
+    history = await fetcher.get(`accounts/${address}/registrations?count=1&order=desc`);
+  } catch (error) {
+    // Mesh's Blockfrost-compatible providers encode HTTP failures as JSON.
+    let response: { status?: number; data?: { detail?: string } } | undefined;
+    if (typeof error === "string") {
+      try { response = JSON.parse(error); } catch { /* Unrecognized response. */ }
+    }
+    if (response?.status !== 404) throw error;
+    if (!response.data?.detail?.startsWith("No endpoint GET ")) return false;
+
+    // Indexers without per-account history can serve the certificates by type.
+    const [registration, deregistration] = await Promise.all([
+      latestStakeCertificate(fetcher, address, "registrations"),
+      latestStakeCertificate(fetcher, address, "deregistrations"),
+    ]);
+    return registration !== undefined && (!deregistration || compareCertificates(registration, deregistration) > 0);
+  }
+  if (Array.isArray(history)) {
+    if (history.length === 0) return false;
+    if (history[0]?.action === "registered") return true;
+    if (history[0]?.action === "deregistered") return false;
+  }
+  throw new Error("Invalid stake credential registration history");
 }

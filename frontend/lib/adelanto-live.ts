@@ -40,6 +40,7 @@ export type ChainCampaign = {
   receipts: ChainReceipt[];
   balance: string;
   isMerchant: boolean;
+  merchantAddress?: string;
   canCancel: boolean;
 };
 
@@ -71,6 +72,7 @@ export type AdelantoSignRequest = {
   operation: AdelantoOperation | "open";
   shop: string;
   amount?: string;
+  settlementCost?: { fee: string; topUp: string };
 };
 
 export type AdelantoSubmission = {
@@ -86,9 +88,9 @@ export function adaToLovelace(ada: bigint): bigint {
 const integers = new Intl.NumberFormat("es-AR");
 
 export function parseUnits(text: string): bigint {
-  const match = /^(\d{1,9})(?:,(\d{0,6}))?$/.exec(text.trim().replace(/\./g, ""));
+  const match = /^(\d{1,9}|[1-9]\d{0,2}(?:\.\d{3}){1,2})(?:,(\d{0,6}))?$/.exec(text.trim());
   if (!match) return 0n;
-  return adaToLovelace(BigInt(match[1])) + BigInt((match[2] ?? "").padEnd(6, "0"));
+  return adaToLovelace(BigInt(match[1].replaceAll(".", ""))) + BigInt((match[2] ?? "").padEnd(6, "0"));
 }
 
 export function formatAda(lovelace: string | bigint, decimals?: number): string {

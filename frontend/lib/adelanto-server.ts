@@ -177,6 +177,19 @@ function vestingOf(terms: CampaignTerms, settledAt: number | null): VestingSched
   return { start, end: start + terms.vestingDurationMs };
 }
 
+function walletAddresses(primary: string | null, additional: unknown, network: AdelantoNetwork) {
+  const addresses = new Map<string, string>();
+  const extra = additional === undefined ? [] : additional;
+  if (!Array.isArray(extra) || extra.length > 256) {
+    throw new AdelantoError("La lista de direcciones de la billetera no es válida.");
+  }
+  for (const address of [...(primary ? [primary] : []), ...extra]) {
+    if (typeof address !== "string") throw new AdelantoError("La dirección de la billetera no es válida.");
+    addresses.set(address, keyOfAddress(address, network));
+  }
+  return addresses;
+}
+
 /** Outstanding receipts, shared by the wallet views of this campaign. */
 async function readContributions(read: CampaignRead) {
   "use cache";
@@ -202,27 +215,34 @@ async function readVestings(read: CampaignRead) {
   }));
 }
 
-/** The credits of a campaign an address holds, as a decimal string. */
-async function readBalance(read: CampaignRead, address: string) {
+/** The indexer paginates holders once per campaign, across all connected wallets. */
+async function readCreditHolders(read: CampaignRead) {
   "use cache";
   cacheLife(CAMPAIGN_LIFE);
   cacheTag(tagOf(read.network, read.id));
-  return (await campaignForReading(read).readCreditBalance(address)).toString();
+  return campaignForReading(read).readCreditHolders();
+}
+
+async function readBalance(read: CampaignRead, addresses: ReadonlyMap<string, string>) {
+  const campaign = campaignForReading(read);
+  const owned = new Set([...addresses.keys(), ...[...addresses.values()].map(key => campaign.creditAddress(key))]);
+  const holders = await readCreditHolders(read);
+  return holders.reduce((sum, holder) => owned.has(holder.address) ? sum + BigInt(holder.quantity) : sum, 0n).toString();
 }
 
 async function readReceipts(
-  read: CampaignRead, now: number, status: ChainCampaign["status"], bonusBps: bigint, holder: string,
+  read: CampaignRead, now: number, status: ChainCampaign["status"], bonusBps: bigint, holders: ReadonlySet<string>,
 ): Promise<ChainReceipt[]> {
   const rate = { num: BPS + bonusBps, den: BPS };
   const [contributions, vestings] = await Promise.all([
     readContributions(read),
     status === "settled" ? readVestings(read) : [],
   ]);
-  const pending: ChainReceipt[] = contributions.filter(({ buyer }) => buyer === holder).map(({ ref, principal }) => {
+  const pending: ChainReceipt[] = contributions.filter(({ buyer }) => holders.has(buyer)).map(({ ref, principal }) => {
     const credits = status === "cancelled" ? "0" : creditsFor(principal, rate).toString();
     return { kind: "receipt", ref, principal: principal.toString(), credits, claimed: "0", pending: credits, available: "0" };
   });
-  const active: ChainReceipt[] = vestings.filter(({ beneficiary }) => beneficiary === holder).map(({ ref, total, remaining, start, end }) => {
+  const active: ChainReceipt[] = vestings.filter(({ beneficiary }) => holders.has(beneficiary)).map(({ ref, total, remaining, start, end }) => {
     const unvested = total - linearVested(total, start, end, now);
     return {
       kind: "vesting",
@@ -269,7 +289,7 @@ async function readState(read: CampaignRead): Promise<CampaignState | null> {
 }
 
 async function readCampaign(
-  reading: Reading, id: string, address: string | null, includeCancellation = false,
+  reading: Reading, id: string, addresses: ReadonlyMap<string, string>, includeCancellation = false,
 ): Promise<ChainCampaign | null> {
   const record = await readRecord(reading.storage, id);
   if (!record) return null;
@@ -279,12 +299,13 @@ async function readCampaign(
   const state = await readState(read);
   if (!state) return null;
   const { terms } = state;
-  const holder = address ? keyOfAddress(address, reading.publicNetwork) : null;
+  const holders = new Set(addresses.values());
+  const merchantAddress = [...addresses].find(([, key]) => key === terms.merchant)?.[0];
   const [receipts, balance, gallery, platform] = await Promise.all([
-    holder ? readReceipts(read, reading.now, state.status.kind, terms.bonusBps, holder) : [],
-    address ? readBalance(read, address) : "0",
+    holders.size ? readReceipts(read, reading.now, state.status.kind, terms.bonusBps, holders) : [],
+    holders.size && state.status.kind === "settled" ? readBalance(read, addresses) : "0",
     reading.storage.media.get(id),
-    includeCancellation && holder && state.status.kind === "fundraising" ? readPlatform(read) : null,
+    includeCancellation && holders.size && state.status.kind === "fundraising" ? readPlatform(read) : null,
   ]);
   const settledAt = state.status.kind === "settled" ? state.status.at : null;
   return {
@@ -307,22 +328,24 @@ async function readCampaign(
       (terms.cap === null || state.raised < terms.cap),
     receipts,
     balance,
-    isMerchant: holder === terms.merchant,
-    canCancel: holder !== null && holder === platform,
+    isMerchant: merchantAddress !== undefined,
+    merchantAddress,
+    canCancel: platform !== null && holders.has(platform),
   };
 }
 
-export async function catalog(id: string | null, address: string | null) {
+export async function catalog(id: string | null, address: string | null, additional?: unknown) {
   const env = loadEnv();
   const clock = await readClock();
   const reading: Reading = { ...clock, publicNetwork: networkOf(env), storage: storageFor(chainOf(clock.network)) };
+  const addresses = walletAddresses(address, additional, reading.publicNetwork);
   if (id) {
-    const campaign = await readCampaign(reading, id, address, true);
+    const campaign = await readCampaign(reading, id, addresses, true);
     if (!campaign) throw new AdelantoError("Esta campaña todavía no está abierta en esta red.", 404);
     return { network: reading.publicNetwork, campaigns: [campaign] };
   }
   const ids = await reading.storage.campaigns.list();
-  const campaigns = (await Promise.all(ids.map((key) => readCampaign(reading, key, address)))).filter(
+  const campaigns = (await Promise.all(ids.map((key) => readCampaign(reading, key, addresses)))).filter(
     (campaign) => campaign !== null,
   );
   return { network: reading.publicNetwork, campaigns };
@@ -477,17 +500,27 @@ export async function openingRequestStatus(id: string): Promise<CampaignRequestS
 export async function prepare(body: RequestBody): Promise<AdelantoSignRequest> {
   const connection = await connect();
   const address = field(body, "address");
-  const key = keyOfAddress(address, connection.publicNetwork);
+  const addresses = walletAddresses(address, body.addresses, connection.publicNetwork);
+  const keys = new Set(addresses.values());
+  const funding = walletAddresses(address, body.fundingAddresses, connection.publicNetwork);
+  if ([...funding.keys()].some(candidate => !addresses.has(candidate))) {
+    throw new AdelantoError("La dirección de pago no pertenece a la billetera conectada.");
+  }
   const op = field(body, "operation", /^(contribute|settle|cancel|activate|refund|claim|redeem)$/) as AdelantoOperation;
-  const utxos = await connection.provider.fetchAddressUTxOs(address);
+  const utxos = (await Promise.all([...funding.keys()].map(candidate => connection.provider.fetchAddressUTxOs(candidate)))).flat();
   if (!utxos.length) throw new AdelantoError(`Tu billetera no tiene fondos en ${connection.publicNetwork.name}.`);
-  const payer = { getChangeAddress: async () => address, getUtxos: async () => utxos };
+  const payer = {
+    getChangeAddress: async () => address,
+    getUsedAddresses: async () => [...addresses.keys()],
+    getUtxos: async () => utxos,
+  };
   const id = field(body, "id", campaignId);
   const record = await openCampaign(connection, id);
   if (!record) throw new AdelantoError("No se encontró la campaña.", 404);
   const { campaign, presentation } = record;
   let built: BuiltTx;
   let amount: string | undefined;
+  let settlementCost: AdelantoSignRequest["settlementCost"];
   switch (op) {
     case "contribute":
     case "redeem":
@@ -496,9 +529,12 @@ export async function prepare(body: RequestBody): Promise<AdelantoSignRequest> {
         ? await campaign.contribute(payer, BigInt(amount))
         : await campaign.redeem(payer, BigInt(amount));
       break;
-    case "settle":
-      built = await campaign.settle(payer);
+    case "settle": {
+      const settlement = await campaign.prepareSettlement(payer);
+      built = settlement.built;
+      settlementCost = { fee: built.fee.toString(), topUp: settlement.topUp.toString() };
       break;
+    }
     case "cancel":
       built = await campaign.cancel(payer);
       break;
@@ -515,13 +551,14 @@ export async function prepare(body: RequestBody): Promise<AdelantoSignRequest> {
       break;
     }
   }
-  if (!built.signers.keyHashes.includes(key)) {
+  if (!built.signers.keyHashes.some(key => keys.has(key))) {
     throw new AdelantoError("La billetera conectada no puede firmar la operación.");
   }
-  return saveDraft(connection, {
+  const draft = await saveDraft(connection, {
     chain: connection.chain, id: randomUUID(), expires: built.validity?.until ?? connection.now + 180_000,
     campaign: id, operation: op, merchant: presentation.shop, amount, stage: "payer", tx: built.toJSON(),
   }, built);
+  return { ...draft, settlementCost };
 }
 
 export async function submit(body: RequestBody): Promise<AdelantoSubmission> {

@@ -10,7 +10,7 @@ test("parses contributions with Argentine separators without rounding lovelace",
 });
 
 test("rejects negative contributions, more than six decimals or amounts too large", () => {
-  for (const invalid of ["", "-1", "1,0000001", "1.000.000.000", "2 ADA"]) {
+  for (const invalid of ["", "-1", "1,0000001", "1.000.000.000", "2 ADA", "0.5", "1.5", "0.500", "1..000", "1,2.3"]) {
     assert.equal(parseUnits(invalid), 0n, invalid);
   }
   assert.equal(parseUnits("999.999.999,999999"), 999_999_999_999_999n);

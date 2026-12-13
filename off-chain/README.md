@@ -123,8 +123,9 @@ just -f off-chain/Justfile adelanto upgrade-propose "$campaign"
 just -f off-chain/Justfile adelanto upgrade-status "$campaign"
 ```
 
-The proposal registers the compiled logic's reward credential and submits
-the registry update together. Once the chain reaches the reported
+The proposal registers the compiled logic's reward credential if needed and
+submits the registry update together. A rollback to a previously registered
+logic uses the existing credential. Once the chain reaches the reported
 `proposal.applyAt`, activate the proposal and confirm `active` matches
 `compiled`.
 

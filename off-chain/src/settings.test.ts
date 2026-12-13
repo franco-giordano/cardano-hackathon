@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 
 import {
+  isLogicRegistered,
   type SettingsDeployment,
   settingsRefFor,
 } from "./settings.js";
@@ -28,5 +29,29 @@ describe("Adelanto Settings references", () => {
     expect(settingsRefFor(other, 0).policyId).not.toBe(
       settingsRefFor(DEPLOYMENT, 0).policyId,
     );
+  });
+});
+
+describe("logic reward registration", () => {
+  const hash = "a".repeat(56);
+  it("uses the most recent registration certificate", async () => {
+    await expect(isLogicRegistered({
+      get: async (path) => {
+        expect(path).toMatch(/^accounts\/stake_test1.+\/registrations\?count=1&order=desc$/);
+        return [{ action: "registered" }];
+      },
+    }, hash, 0)).resolves.toBe(true);
+    await expect(isLogicRegistered({
+      get: async () => [{ action: "deregistered" }],
+    }, hash, 0)).resolves.toBe(false);
+  });
+
+  it("distinguishes a missing credential from an unavailable indexer", async () => {
+    await expect(isLogicRegistered({
+      get: async () => { throw '{"status":404}'; },
+    }, hash, 0)).resolves.toBe(false);
+    await expect(isLogicRegistered({
+      get: async () => { throw new Error("Provider unavailable"); },
+    }, hash, 0)).rejects.toThrow("Provider unavailable");
   });
 });

@@ -6,13 +6,18 @@ import { BUTTON_STYLE } from "@/lib/styles";
 import { MAX_CAMPAIGN_IMAGES, type CampaignEdit, type EditChallenge } from "@/lib/campaign-media";
 import type { ChainCampaign } from "@/lib/adelanto-live";
 import { photoDigest, PhotoFields, photoSelectionError, sendPhotoEdit, type PhotoSelection } from "./campaign-photo-fields";
-import { useWallet, type Connection } from "./wallet-context";
+import { useWallet, walletAddresses, type Connection } from "./wallet-context";
 
 const route = "/api/adelanto/media";
 const inputStyle = "w-full border border-primary-container bg-surface px-space-sm py-space-xs";
 
-async function editCampaign(id: string, { address, wallet }: Connection, edit: CampaignEdit, file?: File) {
-  if (await wallet.getChangeAddress() !== address) throw new Error("Cambiaste de cuenta. Volvé a conectar tu billetera.");
+type MerchantWallet = { address: string; wallet: Connection["wallet"] };
+
+async function editCampaign(id: string, { address, wallet }: MerchantWallet, edit: CampaignEdit, file?: File) {
+  const current = await walletAddresses(wallet);
+  if (current.address !== address && !current.addresses.includes(address)) {
+    throw new Error("Cambiaste de cuenta. Volvé a conectar tu billetera.");
+  }
   const input = { id, address, edit };
   const response = await fetch(route, { method: "POST", body: JSON.stringify(input), headers: { "Content-Type": "application/json" } });
   const challenge = await response.json().catch(() => null);
@@ -22,7 +27,7 @@ async function editCampaign(id: string, { address, wallet }: Connection, edit: C
   await sendPhotoEdit({ ...input, revision, expires, proof }, file);
 }
 
-async function uploadCampaignPhoto(id: string, connection: Connection, { file, alt }: PhotoSelection) {
+async function uploadCampaignPhoto(id: string, connection: MerchantWallet, { file, alt }: PhotoSelection) {
   if (!file) throw new Error("Elegí una foto.");
   const problem = photoSelectionError(file, alt);
   if (problem) throw new Error(problem);
@@ -37,8 +42,8 @@ export function CampaignEditor({ campaign, refresh }: { campaign: ChainCampaign;
   const [selection, setSelection] = useState<PhotoSelection>({ file: null, alt: "" });
   const [fileInputKey, setFileInputKey] = useState(0);
 
-  if (state.step !== "connected" || !campaign.isMerchant) return null;
-  const { connection } = state;
+  if (state.step !== "connected" || !campaign.merchantAddress) return null;
+  const connection = { wallet: state.connection.wallet, address: campaign.merchantAddress };
 
   async function save(action: () => Promise<void>, resetPhoto = false) {
     if (pending.current) return;

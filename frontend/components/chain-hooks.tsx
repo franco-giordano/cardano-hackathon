@@ -5,16 +5,15 @@ import { useEffect, useRef, useState } from "react";
 import {
   adelantoApi, type AdelantoCatalog, type AdelantoSubmission, type AdelantoSignRequest, type AdelantoOperation,
 } from "@/lib/adelanto-live";
-import { useWallet, type Connection } from "./wallet-context";
+import { useWallet, walletAddresses, type Connection } from "./wallet-context";
 
 export function useChainCampaigns(id?: string, withWallet = false) {
   const { state } = useWallet();
-  const address = withWallet && state.step === "connected" ? state.connection.address : undefined;
+  const connection = withWallet && state.step === "connected" ? state.connection : undefined;
   const params = new URLSearchParams();
   if (id) params.set("id", id);
   const publicUrl = `?${params}`;
-  if (address) params.set("address", address);
-  const url = `?${params}`;
+  const url = connection ? `${publicUrl}&wallet=${connection.address}` : publicUrl;
   const [revision, setRevision] = useState(0);
   // The last answer to each request. The one asked without a wallet is kept
   // apart from the wallet's, so a screen can show what is public while the
@@ -22,15 +21,19 @@ export function useChainCampaigns(id?: string, withWallet = false) {
   const [responses, setResponses] = useState<Record<string, { data?: AdelantoCatalog; error?: string }>>({});
   useEffect(() => {
     const controller = new AbortController();
-    adelantoApi<AdelantoCatalog>(url, undefined, controller.signal)
-      .then((data) => setResponses((previous) => ({ ...previous, [url]: { data } })))
+    const request = async () => {
+      if (!connection) return adelantoApi<AdelantoCatalog>(publicUrl, undefined, controller.signal);
+      const { address, addresses } = await walletAddresses(connection.wallet);
+      return adelantoApi<AdelantoCatalog>("", { operation: "catalog", id, address, addresses }, controller.signal);
+    };
+    request().then((data) => setResponses((previous) => ({ ...previous, [url]: { data } })))
       .catch((error: Error) => {
         if (!controller.signal.aborted) {
           setResponses((previous) => ({ ...previous, [url]: { error: error.message } }));
         }
       });
     return () => controller.abort();
-  }, [url, revision]);
+  }, [connection, id, publicUrl, revision, url]);
   const current = responses[url] as (typeof responses)[string] | undefined;
   return {
     ...current,
@@ -44,9 +47,6 @@ export function useChainCampaigns(id?: string, withWallet = false) {
 async function sign(signRequest: AdelantoSignRequest, connection: Connection) {
   if (await connection.wallet.getNetworkId() !== signRequest.network.networkId) {
     throw new Error(`Seleccioná ${signRequest.network.name} en tu billetera y volvé a conectar.`);
-  }
-  if (await connection.wallet.getChangeAddress() !== connection.address) {
-    throw new Error("Cambiaste de cuenta. Volvé a conectar tu billetera.");
   }
   const witness = await connection.wallet.signTx(signRequest.cbor, true, false);
   return adelantoApi<AdelantoSubmission>("", { draft: signRequest.id, witness });
@@ -75,11 +75,13 @@ export function useTransaction(refresh?: () => void) {
   const [published, setPublished] = useState<string>();
   const [redemption, setRedemption] = useState<string>();
   const [busy, setBusy] = useState(false);
+  const [settlementReview, setSettlementReview] = useState<AdelantoSignRequest>();
   const inFlight = useRef(false);
 
   /** Resolves to true once the transaction is in a block, so a caller can chain the next one. */
   async function run(
     action: ((connection: Connection) => Promise<AdelantoSignRequest>) | string,
+    reviewed = false,
   ): Promise<boolean> {
     if (inFlight.current) return false;
     if (state.step !== "connected") {
@@ -91,9 +93,15 @@ export function useTransaction(refresh?: () => void) {
     setHash(undefined);
     setPublished(undefined);
     setRedemption(undefined);
+    setSettlementReview(undefined);
     setNotice("Preparando la transacción…");
     try {
       const signRequest = typeof action === "function" ? await action(state.connection) : undefined;
+      if (signRequest?.settlementCost && !reviewed) {
+        setSettlementReview(signRequest);
+        setNotice(undefined);
+        return false;
+      }
       if (signRequest) setNotice("Confirmá la firma en tu billetera…");
       const submission = signRequest ? await sign(signRequest, state.connection) :
         await adelantoApi<AdelantoSubmission>("", { draft: action });
@@ -125,7 +133,14 @@ export function useTransaction(refresh?: () => void) {
   return {
     notice, hash, redemption, published, busy,
     start: (id: string, operation: AdelantoOperation, extra: { amount?: string; vesting?: string; receipt?: string } = {}) =>
-      run(({ address }) => adelantoApi("", { id, operation, address, ...extra })),
+      run(async ({ wallet }) => adelantoApi("", { id, operation, ...await walletAddresses(wallet), ...extra })),
+    settlementReview,
+    dismissSettlementReview: () => setSettlementReview(undefined),
+    confirmSettlement: () => {
+      if (!settlementReview) return;
+      setSettlementReview(undefined);
+      return run(async () => settlementReview, true);
+    },
     resume: (id: string) => run(id),
     accept: (signRequest: AdelantoSignRequest) => run(async () => signRequest),
   };

@@ -57,6 +57,13 @@ export async function POST(request: Request) {
     if (raw.length > 40_000) throw new AdelantoError("La solicitud supera el tamaño permitido.", 413);
     const body = JSON.parse(raw);
     if (!body || typeof body !== "object" || Array.isArray(body)) throw new AdelantoError("Solicitud inválida.");
+    if (body.operation === "catalog") {
+      const { id, address, addresses } = body;
+      if ((id !== undefined && typeof id !== "string") || typeof address !== "string" || !address) {
+        throw new AdelantoError("Faltan datos válidos de la billetera.");
+      }
+      return catalog(id ?? null, address, addresses);
+    }
     if (body.operation === "request-opening") return requestOpening(body, new URL(request.url).origin);
     return body.draft === undefined ? prepare(body) : submit(body);
   });
