@@ -1,14 +1,15 @@
+use aiken/collection/dict
 use aiken/collection/list
 use aiken/collection/pairs
 use aiken/interval.{Finite, is_entirely_before}
 use campaign/marketplace
 use campaign/state
 use campaign/types.{
-  BuyOffer, CampaignDatum, CampaignOutput, Cancel, Cancelled, Commission,
-  Contribute, Contribution, Create, Fundraising, MerchantProceeds, MintAction,
-  Offer, PrincipalRefund, Receipt, Redeem, Settle, Settled, SpendAction, State,
-  UpdateSupply, UseReceipt, WithdrawOffer, basis_points, credit_token,
-  max_receipts, receipt_token, state_token,
+  ActivateReceipt, BuyOffer, CampaignDatum, CampaignOutput, Cancel, Cancelled,
+  Commission, Contribute, Contribution, Create, Fundraising, MerchantProceeds,
+  MintAction, Offer, PrincipalRefund, Receipt, Redeem, RefundReceipt, Settle,
+  Settled, SpendAction, State, UpdateSupply, UseReceipt, WithdrawOffer,
+  basis_points, credit_token, receipt_token, state_token,
 }
 use campaign/vesting
 use cardano/address.{Script, VerificationKey, from_verification_key}
@@ -64,14 +65,48 @@ pub fn validate_mint(
         state.check_transition(tx, policy, datum, [Pair(state_token, 1)]),
       }
     }
-    UpdateSupply -> {
-      expect [_input] = list.filter(
-        tx.inputs,
-        fn(input) { state.is_state(input.output, policy) },
-      )
-      True
-    }
+    UpdateSupply ->
+      when
+        list.filter(
+          tx.inputs,
+          fn(input) { state.is_state(input.output, policy) },
+        )
+      is {
+        [_] -> True
+        [] -> validate_activation(tx, policy)
+        _ -> False
+      }
   }
+}
+
+fn validate_activation(tx: Transaction, policy: PolicyId) -> Bool {
+  expect [input] = list.filter(
+    tx.inputs,
+    fn(item) { state.is_receipt(item.output, policy) },
+  )
+  expect Some(raw) = pairs.get_first(
+    tx.redeemers,
+    Spend(input.output_reference),
+  )
+  expect ActivateReceipt { campaign_ref }: SpendAction = raw
+  expect Some(campaign) = find_input(tx.reference_inputs, campaign_ref)
+  expect state.is_state(campaign.output, policy)
+  expect State(current) = state.read_output(campaign.output)
+  expect state.check_state(campaign.output, policy, current)
+  expect Settled { at } = current.status
+  expect Contribution(receipt) = state.read_output(input.output)
+  let credits = vesting.lock_receipt(
+    tx,
+    policy,
+    current,
+    at,
+    receipt,
+    assets.lovelace_of(input.output.value),
+  )
+  dict.to_pairs(assets.tokens(tx.mint, policy)) == [
+    Pair(credit_token, credits),
+    Pair(receipt_token, -1),
+  ]
 }
 
 pub fn validate_spend(
@@ -102,13 +137,18 @@ pub fn validate_spend(
     }
     Contribution(_) -> {
       expect state.is_receipt(input.output, policy)
-      expect UseReceipt { campaign_ref } = action
-      expect Some(campaign_input) = find_input(tx.inputs, campaign_ref)
-      expect state.is_state(campaign_input.output, policy)
-      expect Some(raw) = pairs.get_first(tx.redeemers, Spend(campaign_ref))
-      expect campaign_action: SpendAction = raw
-      when campaign_action is {
-        Settle | Cancel -> True
+      when action is {
+        UseReceipt { campaign_ref } -> {
+          expect Some(campaign) = find_input(tx.inputs, campaign_ref)
+          expect state.is_state(campaign.output, policy)
+          let refund: Data = RefundReceipt
+          pairs.get_first(tx.redeemers, Spend(campaign_ref)) == Some(refund)
+        }
+        ActivateReceipt { .. } ->
+          assets.quantity_of(tx.mint, policy, receipt_token) == -1 && !list.any(
+            tx.inputs,
+            fn(item) { state.is_state(item.output, policy) },
+          )
         _ -> False
       }
     }
@@ -137,7 +177,6 @@ fn spend_state(
   when action is {
     Contribute { buyer, principal } -> {
       expect current.status == Fundraising && principal > 0
-      expect current.receipts < max_receipts
       expect is_entirely_before(tx.validity_range, terms.deadline)
       expect list.has(tx.extra_signatories, buyer)
       expect
@@ -174,12 +213,6 @@ fn spend_state(
       expect Finite(lower) = tx.validity_range.lower_bound.bound_type
       expect Finite(upper) = tx.validity_range.upper_bound.bound_type
       expect lower >= terms.deadline && upper - lower <= settlement_window
-      let credits = vesting.lock_receipts(tx, policy, own_ref, current, lower)
-      let mint = if current.receipts == 0 {
-        []
-      } else {
-        [Pair(credit_token, credits), Pair(receipt_token, -current.receipts)]
-      }
       let fee = current.escrow * terms.fee_bps / basis_points
       state.check_payment(tx, own_ref, Commission, terms.treasury, fee) && state.check_payment(
         tx,
@@ -196,7 +229,7 @@ fn spend_state(
           escrow: 0,
           receipts: 0,
         },
-        mint,
+        [],
       )
     }
     Cancel -> {
@@ -207,43 +240,41 @@ fn spend_state(
         settings_token_name,
       ).guardian
       expect list.has(tx.extra_signatories, platform)
-      let receipts = list.filter(
-        tx.inputs,
-        fn(item) { state.is_receipt(item.output, policy) },
-      )
-      expect list.length(receipts) == current.receipts
-      let refunded = list.foldl(
-        receipts,
-        0,
-        fn(item, total) {
-          let (record, deposit) = state.linked_receipt(
-            tx,
-            policy,
-            own_ref,
-            item.output_reference,
-          )
-          expect
-            state.check_payment(
-              tx,
-              item.output_reference,
-              PrincipalRefund,
-              from_verification_key(record.buyer),
-              record.principal + deposit,
-            )
-          total + record.principal
-        },
-      )
-      expect refunded == current.escrow
-      let mint = if current.receipts == 0 {
-        []
-      } else {
-        [Pair(receipt_token, -current.receipts)]
-      }
       state.check_transition(
         tx,
         policy,
-        CampaignDatum { ..current, status: Cancelled, escrow: 0, receipts: 0 },
-        mint,
+        CampaignDatum { ..current, status: Cancelled },
+        [],
+      )
+    }
+    RefundReceipt -> {
+      expect current.status == Cancelled && current.receipts > 0
+      expect [receipt] = list.filter(
+        tx.inputs,
+        fn(item) { state.is_receipt(item.output, policy) },
+      )
+      let (record, deposit) = state.linked_receipt(
+        tx,
+        policy,
+        own_ref,
+        receipt.output_reference,
+      )
+      expect record.principal <= current.escrow
+      state.check_payment(
+        tx,
+        receipt.output_reference,
+        PrincipalRefund,
+        from_verification_key(record.buyer),
+        record.principal + deposit,
+      ) && state.check_transition(
+        tx,
+        policy,
+        CampaignDatum {
+          ..current,
+          escrow: current.escrow - record.principal,
+          receipts: current.receipts - 1,
+        },
+        [Pair(receipt_token, -1)],
       )
     }
     Redeem { holder, amount } -> {

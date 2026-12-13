@@ -27,9 +27,11 @@ holders may receive the credits by transfer or marketplace sale.
 | Operation | Conditions and result |
 | --- | --- |
 | Open | Approved by the merchant and platform while unpaused, before the deadline. The campaign enters Fundraising. |
-| Contribute | A buyer signs and deposits principal into escrow before the deadline, while unpaused and within the campaign cap. One receipt is created per contribution. The validator allows at most eight contribution receipts per campaign so settlement or cancellation can consume them together. |
-| Settle | Anyone may settle once at or after the deadline. The transaction pays the platform fee and all net proceeds to the merchant, even below the target. It consumes and burns all receipts and mints their full credit balances into separate ContractsLibrary Linear Vesting outputs. A zero-contribution campaign closes without a payout or credit issuance. |
-| Cancel and refund | The platform signs while the campaign is still Fundraising, including after its deadline if settlement has not occurred. The same transaction spends and burns every receipt and pays its original buyer the full principal and receipt deposit. The platform keeps no fee. Buyers do not sign. An empty campaign needs no refund outputs. |
+| Contribute | A buyer signs and deposits principal into escrow before the deadline, while unpaused and within the optional ADA cap. Each contribution creates an authenticated receipt. The campaign has no receipt-count limit. |
+| Settle | Anyone may settle once at or after the deadline. The transaction pays the platform fee and all net proceeds to the merchant, even below the target. It records the settlement time and clears escrow without spending receipts or issuing credits. A zero-contribution campaign closes without a payout. |
+| Activate receipt | Anyone may spend one receipt per campaign in a transaction that references the authenticated Settled state. The transaction burns the receipt token and mints exactly the receipt's full credit balance into a ContractsLibrary Linear Vesting output for its original buyer. |
+| Cancel | The platform signs while the campaign is still Fundraising, including after the deadline if settlement has not occurred. Cancellation changes the status to Cancelled and preserves the escrow and receipts. |
+| Refund receipt | Anyone may process one outstanding receipt per campaign in a transaction spending the Cancelled state. It burns the receipt token, pays its original buyer the full principal and receipt deposit, and subtracts that principal and one receipt from the continuing state. The platform collects no fee and the buyer need not sign. |
 | Claim vested credits | The original buyer signs to withdraw up to the vested, unclaimed balance. The vesting contract keeps the unvested balance locked. After vesting ends, the buyer can withdraw the whole remainder at any time. |
 | Transfer or resell | The holder can transfer issued credits or list them. A sale pays the seller and delivers the listed credits to the buyer in one transaction. |
 | Redeem | The holder and issuing merchant authorize redemption. The redeemed tokens are burned, and the merchant provides goods or services off chain. |
@@ -51,21 +53,23 @@ claimable. During vesting, the cumulative vested amount is
 has vested. Each claim can withdraw what has vested minus what was already
 claimed.
 
-Settlement requires one distinct output per receipt at the Linear Vesting
+Activation requires a distinct output for the spent receipt at the Linear Vesting
 script address, even for identical contributions by the same buyer. Each
 output holds exactly the receipt's credit amount in campaign tokens and
 carries at least the receipt deposit in ADA. The deposit follows the vesting
 output and the buyer can take the remainder with the final claim. The buyer
 is both beneficiary and locker. The library requires a recovery timestamp
-after the end, so settlement sets it one millisecond later. Both spending
+after the end, so activation sets it one millisecond later. Both spending
 paths require the buyer's authorization, and the claim path remains available
 after that timestamp.
 
 Payout and commission outputs are tagged with the state input reference.
 Refunds are tagged with their receipt input reference. The mint map must
-match the selected transition exactly. A refund is available only in the
-cancellation transaction, which accounts for all escrow and outstanding
-receipts.
+match the selected transition exactly. A refund is available only after
+cancellation. The remaining escrow and count always account for all
+unrefunded receipts. The state count tracks receipts during fundraising and
+after cancellation. Settlement resets the count as the outstanding receipts
+can be activated independently using the same state reference.
 
 The deadline bounds contribution and settlement validity. Settlement uses
 a finite validity window of up to five minutes and records its lower bound.
@@ -82,7 +86,7 @@ The CIP-57 blueprint exposes three script purposes for Adelanto.
 | `campaign.campaign.spend` | Same as mint | Stable spending address. Forwards to the registered version. |
 | `campaign.campaign_logic.withdraw` | Original merchant seed reference, campaign Settings NFT policy and asset name, registry Settings NFT policy and asset name | Versioned logic. A zero withdrawal validates every delegated spend and mint. |
 
-Settlement uses the precompiled Linear Vesting validator bundled with
+Receipt activation uses the precompiled Linear Vesting validator bundled with
 `@contracts-library/meshjs` 0.2.0 and the datum type from the pinned
 ContractsLibrary Aiken package.
 
@@ -117,10 +121,12 @@ the seller's signature and returns its value. A marketplace delisting does
 not spend the listing.
 
 Campaign state updates serialize contributions, settlement, cancellation,
-and redemptions. Vesting claims spend the individual locks without consuming
-campaign state. The [MeshJS CLI](../off-chain/README.md) can build and submit
-linear-vesting settlement and claim transactions. The web app prepares the
-same transactions for a CIP-30 wallet to sign.
+refunds, and redemptions. Concurrent refunds must use the latest escrow
+state before submitting. Receipt activation reads the settled state as a
+reference input, so different receipts can activate concurrently. Vesting
+claims spend individual locks. The [MeshJS CLI](../off-chain/README.md) can
+build and submit these transactions. The web app prepares them for a CIP-30
+wallet to sign.
 
 ## Web flow
 
@@ -148,25 +154,22 @@ with the totals of all the wallet's contributions.
 Campaigns opened from the web app ask for a duration in weeks and open with
 that vesting duration and no initial delay. Before settlement the dates are
 estimates counted from the deadline, the earliest moment the campaign can be
-settled. Afterwards they are exact: the start and end that settlement wrote
-into each vesting output.
+settled. Afterwards the exact dates come from the recorded settlement time
+and are written into a vesting output when its receipt is activated.
 
-While the campaign is fundraising, the web app reads the wallet's
-contributions from its receipts. After settlement it reads them from the
-vesting outputs that name the wallet as beneficiary. Those outputs hold the
-credits, not the contributed amount, which the web app recovers with
-`ceil(credits × 10,000 / (10,000 + bonus_bps))`. The result is exact because
-the bonus is never negative. An output leaves the chain once everything has
-been claimed, so the web app stops showing that contribution.
+The web app shows outstanding receipts alongside vesting outputs for the
+connected wallet. Activated outputs hold credits. The web app recovers the
+original contribution with `ceil(credits × 10,000 / (10,000 + bonus_bps))`.
+The result is exact because the bonus is never negative. Once fully claimed,
+the output leaves the chain and the web app stops showing that contribution.
 
 A campaign can be settled from the web app once its deadline passes. In
-**Mis créditos**, the holder sees how much they can claim and signs to move
-that balance to their wallet. Claiming the vested credits of several
-contributions takes one transaction and one signature per contribution. The
-holder can request redemption of claimed credits. The redemption is submitted
-once the holder and the merchant have signed the same transaction. The
-platform still controls cancellation and refunds through the rules described
-above.
+**Mis créditos**, the buyer can activate each receipt, withdraw vested
+credits or request a refund for each cancelled receipt. A wallet that
+submits these transactions pays the network fee. The holder can request
+redemption of claimed credits. The redemption is submitted once the holder
+and the merchant have signed the same transaction. The platform wallet can
+cancel a fundraising campaign from its campaign page.
 
 On the local devnet, the opening approval is signed with a platform test
 account. On public networks, the catalog includes the deployments approved

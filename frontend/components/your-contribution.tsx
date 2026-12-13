@@ -41,6 +41,7 @@ function Contributions({ campaign }: { campaign: ChainCampaign }) {
     );
   }
   const available = sumReceipts(receipts, "available");
+  const pendingActivation = campaign.status === "settled" && receipts.some(({ kind }) => kind === "receipt");
   // The wallet sees one schedule, by day, whichever contribution the credits
   // come from: every vesting output of a campaign has the same start and end.
   const total = sumReceipts(receipts, "credits");
@@ -58,6 +59,11 @@ function Contributions({ campaign }: { campaign: ChainCampaign }) {
           would be as long as the schedule. */}
       <p className="tabular-nums">{describePace(total, campaign.vesting, DECIMALS)}</p>
       {campaign.settledAt === null && <p className="font-body-sm text-body-sm">{ESTIMATED_DATES_NOTE}</p>}
+      {pendingActivation && (
+        <Link href="/mis-creditos" className={`${BUTTON_STYLE.secondary} text-center @md:self-start`}>
+          Activar cupones en Mis créditos
+        </Link>
+      )}
       {available > 0n && (
         <Link href="/mis-creditos" className={`${BUTTON_STYLE.secondary} text-center @md:self-start`}>
           Retirar {formatCredits(available, DECIMALS)} créditos en Mis créditos

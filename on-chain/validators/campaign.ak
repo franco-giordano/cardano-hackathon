@@ -50,7 +50,7 @@ validator campaign_logic(
     expect Script(logic) = account
     expect pairs.get_first(tx.withdrawals, account) == Some(0)
     let registry = get_registry(tx, registry_policy, registry_name)
-    // A dedicated registry bounds lookup work during atomic cancellation.
+    // A dedicated registry bounds lookup work for each campaign.
     expect dict.size(registry) == 1
     let items = delegated_items(tx, registry, logic)
     expect items.inputs != [] || items.mints != []

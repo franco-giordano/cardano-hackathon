@@ -20,7 +20,7 @@ function migrateImage(chain: string, store: ReturnType<typeof storageFor>) {
     if (!photo) return;
     const gallery = await store.media.get(id);
     if (!gallery || gallery.revision !== null) return;
-    const filename = /^\/shops\/([a-z0-9-]+\.jpg)$/.exec(photo)?.[1];
+    const filename = /^\/shops\/([a-z0-9-]+\.(?:jpg|png))$/.exec(photo)?.[1];
     const alt = photoAlt.trim();
     if (!filename || !alt || alt.length > 200) {
       throw new StorageUnavailable(`Campaign ${id} needs a seed image under seed/shops/ and alt text.`);

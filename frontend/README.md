@@ -72,8 +72,9 @@ previous one do not show up in the web app: start a fresh devnet and run
 `seed` again.
 
 When the deadline passes, **Liquidar campaña** (Settle campaign) releases
-the funds raised to the shop and leaves each contribution's credits locked
-in the vesting contract. The campaign then moves to **Cerradas** (Closed), in
+the net funds raised to the shop and starts the vesting schedule. In
+**Mis créditos**, **Activar cupón** moves each receipt into the vesting
+contract, using the original settlement time. The campaign then moves to **Cerradas** (Closed), in
 **Explorar** (Explore) and in **Tu comercio**, together with the cancelled
 ones.
 **Mis créditos** summarizes each campaign in a few lines: how much you
@@ -83,8 +84,8 @@ signed by the contributor. If you contributed more than once, it asks for one
 signature per contribution, because each one has its own vesting output. With
 the credits in the wallet, the customer signs the redemption and shares its
 QR code or link with the shop for the second signature. The link lasts until
-the transaction expires. Cancellation and the atomic refund require the
-platform and are run from the [CLI](../off-chain/README.md).
+the transaction expires. The platform wallet can cancel a fundraising campaign from the campaign
+page. Buyers can request their refunds in **Mis créditos** after cancellation.
 
 ## Use Preview or Preprod
 
@@ -137,17 +138,31 @@ rerun and leaves merchant-edited galleries as saved.
 
 ### Import Preprod campaigns
 
-Put the public deployment JSON files in `frontend/.adelanto/preprod/`.
-Each file may contain the deployment directly or wrap it in
-`{ "deployment": ..., "presentation": ... }`. Plain deployments use the
-app's existing presentation defaults. From the repository root, run:
+The six demo shops come from [the same seed as Yaci](seed/campaigns.json).
+The seed opens them on Cardano Preprod and adds the configured 838 tADA in
+demo contributions. Configure `DEMETER_API_KEY` and distinct, funded
+`PLATFORM_MNEMONIC`, `MERCHANT_MNEMONIC`, and `BUYER_MNEMONIC` wallets for the
+off-chain CLI. From the repository root:
+
+```sh
+just build-on-chain
+CARDANO_NETWORK=preprod INDEXER_URL='' just -f off-chain/Justfile adelanto \
+  seed-preprod ../frontend/seed/campaigns.json ../frontend/.adelanto/preprod
+```
+
+Configure the hosted app and the importer with `SUPABASE_URL` and
+`SUPABASE_SECRET_KEY`. Import the deployments and shop
+descriptions into that Supabase project:
 
 ```sh
 just -f frontend/Justfile seed-preprod --dry-run
 just -f frontend/Justfile seed-preprod
-just -f frontend/Justfile import-campaign taller-del-sur --dry-run
-just -f frontend/Justfile import-campaign taller-del-sur
 ```
+
+The files in `frontend/.adelanto/preprod/` are recovery records for the
+seeder and inputs for the importer. The hosted app reads its catalogue
+from Supabase. To import just one campaign, use
+`just -f frontend/Justfile import-campaign cafe-lo-de-marta`.
 
 Each run reports created, updated, skipped, and rejected records. A repeated
 import skips identical campaigns and updates presentation changes. A

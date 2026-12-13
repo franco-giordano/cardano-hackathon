@@ -66,7 +66,7 @@ function Card({ campaign, first }: { campaign: ChainCampaign; first: boolean }) 
               {campaign.deadline <= campaign.now ? "Cerró" : "Cerraba"} el {formatDateTime(campaign.deadline)}
               {" · "}ofrecía {formatPercent(BigInt(campaign.bonusBps))} % más
             </span>
-            <Stamp>{campaign.status === "settled" ? "Liquidada" : "Cancelada con reembolso"}</Stamp>
+            <Stamp>{campaign.status === "settled" ? "Liquidada" : "Cancelada"}</Stamp>
           </div>
         )}
       </div>

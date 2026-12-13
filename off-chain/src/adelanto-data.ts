@@ -10,7 +10,6 @@ import { BPS, creditsFor } from "./math.js";
 export const stateToken = stringToHex("ADELANTO_STATE");
 export const receiptToken = stringToHex("ADELANTO_RECEIPT");
 export const creditToken = stringToHex("ADELANTO_CREDIT");
-export const maxCampaignReceipts = 8;
 
 export type CampaignSettings = {
   feeBps: bigint;
@@ -57,6 +56,7 @@ type DatumJson = {
   fields?: DatumJson[];
   int?: bigint | number | string;
   bytes?: string;
+  map?: { k: DatumJson; v: DatumJson }[];
   list?: DatumJson[];
 };
 
@@ -114,6 +114,22 @@ export function decodeCampaignSettings(utxo: UTxO, networkId: number): CampaignS
     feeBps: integer(fee), treasury: address(treasury, networkId), platform: bytes(platform),
     paused: flag === 1, maxBonusBps: integer(maxBonus),
   };
+}
+
+export function decodeRegistryProposal(utxo: UTxO, policyId: string) {
+  const [, next, nextApply] = fields(decodeInline(utxo), 0, 3);
+  if (constructorIndex(next) === 1) {
+    fields(next, 1, 0);
+    fields(nextApply, 1, 0);
+    return null;
+  }
+  const [pending] = fields(next, 0, 1);
+  if (pending.map?.length !== 1 || bytes(pending.map[0].k) !== policyId) {
+    throw new Error("Pending registry proposal is for a different policy");
+  }
+  const logicHash = bytes(pending.map[0].v);
+  if (!/^[0-9a-f]{56}$/.test(logicHash)) throw new Error("Invalid pending delegate hash");
+  return { logicHash, applyAt: safeNumber(fields(nextApply, 0, 1)[0]) };
 }
 
 export function stateData(state: CampaignState): Data {
@@ -181,6 +197,8 @@ export const spendAction = {
   redeem: (holder: string, amount: bigint) => mConStr(4, [holder, amount]),
   buyOffer: (buyer: string) => mConStr(5, [buyer]),
   withdrawOffer: mConStr(6, []),
+  refundReceipt: mConStr(7, []),
+  activateReceipt: (campaign: TxInput) => mConStr(8, [outputRefToData(campaign)]),
 };
 
 export const paymentPurpose = {

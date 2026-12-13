@@ -1,7 +1,7 @@
 import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 
-import { type BuiltTx, MeshWallet, type TxInput } from "@meshsdk/core";
+import { type BuiltTx, MeshWallet, output, TxBuilder, type TxInput } from "@meshsdk/core";
 
 import { creditFaceValue } from "./adelanto-data.js";
 import {
@@ -19,14 +19,21 @@ const help = `Adelanto on Cardano (amounts in lovelace or credit units)
 
   demo [settle|cancel]                     Local Yaci only, ephemeral funded wallets
   demo web <seed.json> <folder>            Local Yaci only, open the seed's campaigns for the web
+  seed-preprod <seed.json> <folder>        Open the seed's campaigns using configured Preprod wallets
+  fund-preprod-merchant <lovelace>        Send test ADA from the platform to the merchant
   wallet <platform|merchant|buyer> [ada]   Read a role address, optionally top it up on Yaci
   settings-init <settings.json> <fee-bps> <max-bonus-bps> [upgrade-delay-ms]
   prepare <settings.json> <campaign.json> [upgrade-delay-ms]
   open <campaign.json> <ISO-deadline> <target> <bonus-bps> <vesting-duration-sec> <vesting-delay-sec> [cap|-] [reserve]
   show <campaign.json> [payment-address]
+  upgrade-status <campaign.json>
+  upgrade-propose <campaign.json> [--dry-run]
+  upgrade-apply <campaign.json> [--dry-run]
   contribute <campaign.json> <principal>
   settle <campaign.json>
   cancel <campaign.json>
+  activate <campaign.json> <txhash#index>
+  refund <campaign.json> <txhash#index>
   claim <campaign.json> <txhash#index>
   redeem <campaign.json> <credits>
   transfer <campaign.json> <address> <credits>
@@ -220,6 +227,67 @@ async function demoWeb(connection: AdelantoConnection, provider: ChainProvider, 
   }
 }
 
+async function seedPreprod(
+  connection: AdelantoConnection,
+  provider: ChainProvider,
+  wallet: (role: Role) => Promise<MeshWallet>,
+  seedFile: string,
+  folder: string,
+) {
+  const seeds = parseSeed(load<unknown>(seedFile), demoSettings.maxBonusBps);
+  mkdirSync(folder, { recursive: true });
+  const [platform, merchant, buyer] = await Promise.all([wallet("platform"), wallet("merchant"), wallet("buyer")]);
+  const addresses = await Promise.all([platform, merchant, buyer].map(role => role.getChangeAddress()));
+  if (new Set(addresses.map(paymentKey)).size !== addresses.length) {
+    throw new Error("Use separate Preprod wallets for platform, merchant and buyer");
+  }
+
+  const settingsPath = join(folder, ".settings");
+  const settings = existsSync(settingsPath)
+    ? load<SettingsDeployment>(settingsPath)
+    : await demoSettingsFor(connection, provider, platform);
+  if (!existsSync(settingsPath)) save(settingsPath, settings);
+
+  for (const seed of seeds) {
+    const path = join(folder, `${seed.id}.json`);
+    console.log(`Seeding ${seed.id}`);
+    let campaign: AdelantoCampaign;
+    if (existsSync(path)) {
+      campaign = new AdelantoCampaign(connection, load<Publication>(path).deployment);
+    } else {
+      const prepared = await prepareAdelantoCampaign(connection, settings, platform, merchant, delay);
+      await submit(provider, "Registry and delegate registration", prepared.built);
+      campaign = prepared.campaign;
+      // Save the deployment before opening so a retry uses the same registry.
+      save(path, { deployment: campaign.deployment, presentation: seed.presentation });
+    }
+    let current = await campaign.readState();
+    if (!current) {
+      const terms = seedTerms(seed, await chainTime(provider));
+      const opening = await campaign.open(merchant, { ...terms, payout: addresses[1], reserve });
+      await submit(provider, "Campaign approved and opened", opening, [merchant, platform]);
+      current = await campaign.readState();
+    }
+    if (!current) throw new Error(`Wait for the indexer to show ${seed.id}, then retry the seed`);
+    const pending = lovelace(seed.contributedAda) - current.datum.raised;
+    if (pending > 0n) await submit(provider, "Seed contribution", await campaign.contribute(buyer, pending));
+    publish(path, { deployment: campaign.deployment, presentation: seed.presentation });
+    console.log(`${seed.id} ready at ${path}`);
+  }
+}
+
+async function fundPreprodMerchant(connection: AdelantoConnection, provider: ChainProvider, platform: MeshWallet, merchant: MeshWallet, amount: bigint) {
+  if (amount <= 0n) throw new Error("Merchant funding must be positive");
+  const address = await merchant.getChangeAddress();
+  if (paymentKey(address) === paymentKey(await platform.getChangeAddress())) {
+    throw new Error("Use separate Preprod platform and merchant wallets");
+  }
+  const built = await new TxBuilder(connection).build([
+    output({ address, value: { lovelace: amount } }),
+  ], { payer: platform });
+  return submit(provider, "Preprod merchant funding", built);
+}
+
 async function demo(connection: AdelantoConnection, provider: ChainProvider, mode: string) {
   if (mode !== "settle" && mode !== "cancel") throw new Error("Expected demo settle, cancel or web");
   const platform = await fundedWallet(provider, "platform");
@@ -233,11 +301,15 @@ async function demo(connection: AdelantoConnection, provider: ChainProvider, mod
   const buyerAddress = await buyer.getChangeAddress();
   await submit(provider, "Contribution", await campaign.contribute(buyer, 20_000_000n));
   if (mode === "cancel") {
-    await submit(provider, "Atomic cancellation and refund", await campaign.cancel(platform));
+    await submit(provider, "Cancellation", await campaign.cancel(platform));
+    const [receipt] = await campaign.readReceipts();
+    await submit(provider, "Refund", await campaign.refund(platform, receipt.utxo.input));
   } else {
     console.log("Waiting for the on-chain deadline to settle below target.");
     await waitUntil(provider, deadline);
     await submit(provider, "Settlement", await campaign.settle(platform));
+    const [receipt] = await campaign.readReceipts();
+    await submit(provider, "Coupon activation", await campaign.activate(platform, receipt.utxo.input));
     const [vesting] = await campaign.readVestings();
     await waitUntil(provider, vesting.datum.startTime + 15_000);
     await submit(provider, "Vested credits claimed", await campaign.claim(buyer, vesting.utxo.input));
@@ -261,6 +333,15 @@ async function run(command: string | undefined, args: string[]) {
   const network = await resolveNetwork(env, provider);
   const connection = { provider, network };
   const wallet = (role: Role) => roleWallet(provider, env.provider.kind === "yaci" ? 0 : env.networkId, role);
+
+  if (command === "seed-preprod" || command === "fund-preprod-merchant") {
+    if (env.provider.kind === "yaci" || env.network !== "preprod") {
+      throw new Error("This command requires the public Cardano Preprod network");
+    }
+    return command === "seed-preprod"
+      ? seedPreprod(connection, provider, wallet, present(args[0], "seed path"), present(args[1], "deployments folder"))
+      : fundPreprodMerchant(connection, provider, await wallet("platform"), await wallet("merchant"), integer(args[0], "amount"));
+  }
 
   if (command === "demo" && args[0] === "web") {
     return demoWeb(connection, provider, present(args[1], "seed path"), present(args[2], "deployments folder"));
@@ -296,7 +377,8 @@ async function run(command: string | undefined, args: string[]) {
     save(present(args[1], "campaign deployment path"), prepared.campaign.deployment);
     return submit(provider, "Registry and delegate registration", prepared.built);
   }
-  const campaign = new AdelantoCampaign(connection, load<AdelantoDeployment>(file));
+  const config = load<Publication | AdelantoDeployment>(file);
+  const campaign = new AdelantoCampaign(connection, "deployment" in config ? config.deployment : config);
   switch (command) {
     case "open": {
       const [merchant, platform] = await Promise.all([wallet("merchant"), wallet("platform")]);
@@ -314,6 +396,27 @@ async function run(command: string | undefined, args: string[]) {
       print({ approval: { txHash: built.txHash, terms, requiredKeys: built.signers.keyHashes } });
       return submit(provider, "Campaign approved and opened", built, [merchant, platform]);
     }
+    case "upgrade-status": {
+      const { proposal, ...status } = await campaign.readUpgrade();
+      return print({ ...status, proposal: proposal && {
+        logicHash: proposal.logicHash, applyAt: new Date(proposal.applyAt).toISOString(),
+      } });
+    }
+    case "upgrade-propose":
+    case "upgrade-apply": {
+      if (args.length > 2 || (args[1] !== undefined && args[1] !== "--dry-run")) {
+        throw new Error("Expected only an optional --dry-run after the deployment path");
+      }
+      const platform = await wallet("platform");
+      if (paymentKey(await platform.getChangeAddress()) !== campaign.deployment.registry.authKeyHash) {
+        throw new Error("PLATFORM_MNEMONIC must match this campaign's registry authority");
+      }
+      const built = command === "upgrade-propose"
+        ? await campaign.proposeUpgrade(platform)
+        : await campaign.applyUpgrade(platform);
+      if (args[1] === "--dry-run") return print({ operation: command, txHash: built.txHash, logicHash: campaign.logicHash });
+      return submit(provider, command, built, [platform]);
+    }
     case "show":
       return show(campaign, args[1]);
     case "contribute":
@@ -322,6 +425,10 @@ async function run(command: string | undefined, args: string[]) {
       return submit(provider, "Settlement", await campaign.settle(await wallet("platform")));
     case "cancel":
       return submit(provider, "Cancellation", await campaign.cancel(await wallet("platform")));
+    case "activate":
+      return submit(provider, "Coupon activation", await campaign.activate(await wallet("buyer"), parseRef(args[1])));
+    case "refund":
+      return submit(provider, "Refund", await campaign.refund(await wallet("buyer"), parseRef(args[1])));
     case "claim":
       return submit(provider, "Vested credits claimed", await campaign.claim(await wallet("buyer"), parseRef(args[1])));
     case "redeem": {

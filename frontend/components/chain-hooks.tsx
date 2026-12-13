@@ -125,7 +125,7 @@ export function useTransaction(refresh?: () => void) {
 
   return {
     notice, hash, redemption, published, busy,
-    start: (id: string, operation: AdelantoOperation, extra: { amount?: string; vesting?: string } = {}) =>
+    start: (id: string, operation: AdelantoOperation, extra: { amount?: string; vesting?: string; receipt?: string } = {}) =>
       run(({ address }) => adelantoApi("", { id, operation, address, ...extra })),
     publish: (fields: Record<string, string>, onPublished?: (id: string, connection: Connection) => Promise<void>) =>
       run(({ address }) => adelantoApi("", { ...fields, operation: "open", address }), onPublished),
