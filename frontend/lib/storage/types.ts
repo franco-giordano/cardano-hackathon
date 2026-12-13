@@ -3,7 +3,7 @@ import type { AdelantoSignRequest, ChainCampaign } from "../adelanto-live";
 import { findCampaign } from "../campaigns";
 import { isDeepStrictEqual } from "node:util";
 
-export type Presentation = Pick<ChainCampaign, "shop" | "neighborhood" | "purpose" | "photo" | "photoAlt">;
+export type Presentation = Pick<ChainCampaign, "shop" | "neighborhood" | "purpose"> & { photo: string | null; photoAlt: string };
 export type Publication = { deployment: AdelantoDeployment; presentation: Presentation };
 export type Draft = {
   chain: string;

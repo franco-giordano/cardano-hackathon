@@ -17,9 +17,9 @@ import type {
   AdelantoNetwork, AdelantoOperation, AdelantoSignRequest, AdelantoSubmission, ChainCampaign, ChainReceipt,
   VestingSchedule,
 } from "./adelanto-live";
-import { FEE_BPS, findCampaign } from "./campaigns";
+import { FEE_BPS } from "./campaigns";
 import { chainOf, storageFor, workspace } from "./storage";
-import { type Draft, type AdelantoStorage } from "./storage/types";
+import { type Draft } from "./storage/types";
 import { sendDraft } from "./submission";
 import { createCountingProvider } from "./indexer";
 
@@ -58,13 +58,6 @@ export function publicNetwork(): AdelantoNetwork {
   return networkOf(loadEnv());
 }
 
-function campaignStorage(network: Network) {
-  return storageFor(chainOf(network), async (id, { deployment }) => {
-    if (!hasBundledBlueprint()) throw new AdelantoError("Primero compilá los contratos de Adelanto.", 503);
-    return Boolean(await readState({ network, id, deployment, revision: "legacy" }));
-  });
-}
-
 /**
  * The connection to build a transaction or submit one: nothing in it is
  * reused. The time of the chain is read now, and the provider is its own.
@@ -78,7 +71,7 @@ async function connect() {
   const [network, now] = await Promise.all([resolveNetwork(env, provider), chainTime(provider)]);
   const builder = new TxBuilder({ network, provider });
   const chain = chainOf(network);
-  return { provider, network, now, publicNetwork: networkOf(env), builder, chain, storage: campaignStorage(network) };
+  return { provider, network, now, publicNetwork: networkOf(env), builder, chain, storage: storageFor(chain) };
 }
 
 type Connection = Awaited<ReturnType<typeof connect>>;
@@ -126,7 +119,7 @@ async function readClock(): Promise<{ network: Network; now: number }> {
   return { network, now };
 }
 
-type Reading = Awaited<ReturnType<typeof readClock>> & { publicNetwork: AdelantoNetwork; storage: AdelantoStorage };
+type Reading = Awaited<ReturnType<typeof readClock>> & { publicNetwork: AdelantoNetwork; storage: ReturnType<typeof storageFor> };
 type CampaignRead = {
   network: Network;
   id: string;
@@ -135,7 +128,7 @@ type CampaignRead = {
   revision: string;
 };
 
-async function readRecord(storage: AdelantoStorage, id: string) {
+async function readRecord(storage: ReturnType<typeof storageFor>, id: string) {
   if (!campaignId.test(id)) throw new AdelantoError("Campaña inválida.", 404);
   const record = await storage.campaigns.get(id);
   if (record && !hasBundledBlueprint()) throw new AdelantoError("Primero compilá los contratos de Adelanto.", 503);
@@ -286,16 +279,16 @@ async function readCampaign(
   const record = await readRecord(reading.storage, id);
   if (!record) return null;
   const { presentation } = record;
-  const seededCampaign = presentation.photo === `/shops/${id}.jpg` ? findCampaign(id) : undefined;
   const read = { network: reading.network, id, deployment: record.deployment,
     revision: await reading.storage.submissions.revision(id) };
   const state = await readState(read);
   if (!state) return null;
   const { terms } = state;
   const holder = address ? keyOfAddress(address, reading.publicNetwork) : null;
-  const [receipts, balance, platform] = await Promise.all([
+  const [receipts, balance, gallery, platform] = await Promise.all([
     holder ? readReceipts(read, reading.now, state.status.kind, terms.bonusBps, holder) : [],
     address ? readBalance(read, address) : "0",
+    reading.storage.media.get(id),
     includeCancellation && holder && state.status.kind === "fundraising" ? readPlatform(read) : null,
   ]);
   const settledAt = state.status.kind === "settled" ? state.status.at : null;
@@ -304,8 +297,7 @@ async function readCampaign(
     shop: presentation.shop,
     neighborhood: presentation.neighborhood,
     purpose: presentation.purpose,
-    photo: seededCampaign?.photo ?? presentation.photo,
-    photoAlt: seededCampaign?.photoAlt ?? presentation.photoAlt,
+    photos: (gallery?.photos ?? []).map(photo => ({ ...photo, url: reading.storage.media.publicUrl(photo.path) })),
     status: state.status.kind,
     target: terms.target.toString(),
     raised: state.raised.toString(),
@@ -328,7 +320,7 @@ async function readCampaign(
 export async function catalog(id: string | null, address: string | null) {
   const env = loadEnv();
   const clock = await readClock();
-  const reading: Reading = { ...clock, publicNetwork: networkOf(env), storage: campaignStorage(clock.network) };
+  const reading: Reading = { ...clock, publicNetwork: networkOf(env), storage: storageFor(chainOf(clock.network)) };
   if (id) {
     const campaign = await readCampaign(reading, id, address, true);
     if (!campaign) throw new AdelantoError("Esta campaña todavía no está abierta en esta red.", 404);
@@ -339,6 +331,24 @@ export async function catalog(id: string | null, address: string | null) {
     (campaign) => campaign !== null,
   );
   return { network: reading.publicNetwork, campaigns };
+}
+
+export async function campaignEditContext(id: string, address: string) {
+  const env = loadEnv();
+  const provider = readProvider(env);
+  const network = await resolveNetwork(env, provider);
+  const chain = chainOf(network);
+  const storage = storageFor(chain);
+  const signer = keyOfAddress(address, networkOf(env));
+  const record = await readRecord(storage, id);
+  if (!record) throw new AdelantoError("Campaña no disponible.", 404);
+  const campaign = new AdelantoCampaign({ provider, network }, record.deployment);
+  const state = await campaign.readState();
+  if (!state) throw new AdelantoError("Campaña no disponible.", 404);
+  if (signer !== state.datum.terms.merchant) throw new AdelantoError("Sólo el comercio puede editar la campaña.", 403);
+  const gallery = await storage.media.get(id);
+  if (!gallery) throw new AdelantoError("Campaña no disponible.", 404);
+  return { chain, media: storage.media, gallery };
 }
 
 function field(body: RequestBody, key: string, pattern?: RegExp) {

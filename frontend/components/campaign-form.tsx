@@ -18,6 +18,7 @@ import {
   type CheckKey,
 } from "@/lib/reputation";
 import { TransactionStatus, useTransaction } from "./chain-hooks";
+import { PhotoFields, photoSelectionError, uploadCampaignPhoto, type PhotoSelection } from "./campaign-editor";
 import { useWallet } from "./wallet-context";
 import { BUTTON_STYLE } from "@/lib/styles";
 import { Icon } from "./icon";
@@ -121,13 +122,15 @@ export function CampaignForm({
   const [shop, setShop] = useState("");
   const [neighborhood, setNeighborhood] = useState("");
   const [purpose, setPurpose] = useState("");
+  const [photo, setPhoto] = useState<PhotoSelection>({ file: null, alt: "" });
+  const [photoNotice, setPhotoNotice] = useState<string>();
   const [target, setTarget] = useState(100n);
   const [days, setDays] = useState(30);
   const [extra, setExtra] = useState(Math.max(25, minimum));
   const [weeks, setWeeks] = useState(8);
 
   const opening = useTransaction();
-  const { network } = useWallet();
+  const { network, state } = useWallet();
   const [error, setError] = useState<string | null>(null);
   const targetLovelace = adaToLovelace(target);
   const rate = { num: BigInt(100 + extra), den: 100n };
@@ -144,7 +147,7 @@ export function CampaignForm({
     if (neighborhood.trim() === "") return "Escribí en qué barrio está.";
     if (purpose.trim() === "") return "Contá para qué vas a usar la plata.";
     if (target <= 0n) return "Escribí cuánta plata necesitás.";
-    return null;
+    return photo.file ? photoSelectionError(photo.file, photo.alt) ?? null : null;
   }
 
   function publish() {
@@ -153,6 +156,15 @@ export function CampaignForm({
     if (!problem) void opening.publish({
       shop, neighborhood, purpose, amount: targetLovelace.toString(), bonus: String(extra * 100),
       days: String(days), weeks: String(weeks),
+    }, async (id, connection) => {
+      if (!photo.file) return;
+      setPhotoNotice("Confirmá la publicación de la foto en tu billetera…");
+      try {
+        await uploadCampaignPhoto(id, connection, photo);
+        setPhotoNotice("Foto publicada.");
+      } catch {
+        setPhotoNotice("La campaña se publicó. Podés volver a subir la foto desde su presentación.");
+      }
     });
   }
 
@@ -188,6 +200,9 @@ export function CampaignForm({
             placeholder="Para comprar una máquina de espresso nueva"
           />
         </label>
+        {network?.localWallet && state.step === "connected" && (
+          <PhotoFields value={photo} onChange={setPhoto} disabled={opening.busy || Boolean(opening.published)} />
+        )}
       </Step>
 
       <Step number={2} title="Cuánto necesitás">
@@ -297,6 +312,7 @@ export function CampaignForm({
         ) : <p>La plataforma debe aprobar y publicar campañas en esta red.</p>}
         {error && <p role="alert">{error}</p>}
         <TransactionStatus notice={opening.notice} hash={opening.hash} />
+        {photoNotice && <p role="status">{photoNotice}</p>}
         {opening.published && (
           <Link href={`/campana/${opening.published}`} className={BUTTON_STYLE.secondary}>Ver campaña publicada</Link>
         )}

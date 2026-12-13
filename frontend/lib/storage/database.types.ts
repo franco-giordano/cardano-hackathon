@@ -7,14 +7,14 @@ export type Database = {
           Tables: {
             "campaigns": {
                   Row: {
-                    "chain": string,"created_at": string,"deployment": NonNullable<Json>,"id": string,"neighborhood": string,"photo": string | null,"photo_alt": string,"purpose": string,"shop": string,"updated_at": string
+                    "chain": string,"created_at": string,"deployment": NonNullable<Json>,"gallery": NonNullable<Json>,"gallery_revision": string | null,"id": string,"neighborhood": string,"photo": string | null,"photo_alt": string,"purpose": string,"shop": string,"updated_at": string
                   }
                   ComputedFields: never
                   Insert: {
-                    "chain": string,"created_at"?: string,"deployment": NonNullable<Json>,"id": string,"neighborhood": string,"photo"?: string | null,"photo_alt": string,"purpose": string,"shop": string,"updated_at"?: string
+                    "chain": string,"created_at"?: string,"deployment": NonNullable<Json>,"gallery"?: NonNullable<Json>,"gallery_revision"?: string | null,"id": string,"neighborhood": string,"photo"?: string | null,"photo_alt": string,"purpose": string,"shop": string,"updated_at"?: string
                   }
                   Update: {
-                    "chain"?: string,"created_at"?: string,"deployment"?: NonNullable<Json>,"id"?: string,"neighborhood"?: string,"photo"?: string | null,"photo_alt"?: string,"purpose"?: string,"shop"?: string,"updated_at"?: string
+                    "chain"?: string,"created_at"?: string,"deployment"?: NonNullable<Json>,"gallery"?: NonNullable<Json>,"gallery_revision"?: string | null,"id"?: string,"neighborhood"?: string,"photo"?: string | null,"photo_alt"?: string,"purpose"?: string,"shop"?: string,"updated_at"?: string
                   }
                   Relationships: [
 

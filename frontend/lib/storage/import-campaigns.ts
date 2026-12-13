@@ -24,13 +24,14 @@ const presentation = z.strictObject({
 const campaign = z.union([deployment, z.strictObject({ deployment, presentation: presentation.optional() })]);
 
 export async function importCampaigns({
-  folder, store, ids, dryRun = false, validate, report = () => {},
+  folder, store, ids, dryRun = false, validate, onImported, report = () => {},
 }: {
   folder: string;
   store: CampaignStore;
   ids?: string[];
   dryRun?: boolean;
   validate?: (record: Publication) => Promise<boolean>;
+  onImported?: (id: string, record: Publication) => Promise<void>;
   report?: (id: string, result: string) => void;
 }) {
   const summary = { created: 0, updated: 0, skipped: 0, rejected: 0 };
@@ -54,6 +55,7 @@ export async function importCampaigns({
         continue;
       }
       const result = dryRun ? change(await store.get(id), record) : await store.register(id, record);
+      if (!dryRun) await onImported?.(id, record);
       summary[result]++;
       report(id, result);
     } catch (error) {

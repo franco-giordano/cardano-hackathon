@@ -1,15 +1,16 @@
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
-import { mkdtemp, readdir, rm, writeFile } from "node:fs/promises";
+import { mkdtemp, readFile, readdir, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
+import sharp from "sharp";
+import { normalizeCampaignImage } from "../campaign-image-server";
 import { sendDraft } from "../submission";
 import { storageConfig } from "./config";
-import { filesystem } from "./filesystem";
 import { importCampaigns } from "./import-campaigns";
 import { supabase } from "./supabase";
-import { normalize, StorageConflict, StorageUnavailable, type AdelantoStorage, type Draft } from "./types";
+import { change, normalize, StorageConflict, StorageUnavailable, type AdelantoStorage, type CampaignStore, type Draft, type Publication } from "./types";
 
 const ref = { txHash: "a".repeat(64), outputIndex: 0 };
 const settings = { seedUtxo: ref, authKeyHash: "b".repeat(56), applyDelay: 60_000 };
@@ -105,16 +106,57 @@ async function contracts(storeFor: (chain: string) => AdelantoStorage) {
   assert.equal((await store.drafts.get(draft.id))?.stage, "submitted");
 }
 
-test("filesystem storage contract", async t => {
-  const root = await mkdtemp(join(tmpdir(), "adelanto-storage-"));
-  t.after(() => rm(root, { recursive: true, force: true }));
-  await contracts(chain => filesystem(root, chain));
-});
-
 const url = process.env.TEST_SUPABASE_URL;
 const secret = process.env.TEST_SUPABASE_SECRET_KEY;
 test("Supabase storage contract", { skip: !url || !secret }, async () => {
   await contracts(chain => supabase(url!, secret!, chain));
+});
+
+test("campaign images are normalized and stripped of source metadata", async () => {
+  const source = await sharp({
+    create: { width: 40, height: 20, channels: 3, background: "red" },
+  }).jpeg().withMetadata({ orientation: 6 }).toBuffer();
+  const result = await normalizeCampaignImage(source, "image/jpeg");
+  const metadata = await sharp(result).metadata();
+  assert.equal(metadata.format, "webp");
+  assert.equal(metadata.width, 960);
+  assert.equal(metadata.height, 640);
+  assert.equal(metadata.exif, undefined);
+  await assert.rejects(normalizeCampaignImage(source, "image/png"));
+  await assert.rejects(normalizeCampaignImage(Buffer.from("not an image"), "image/jpeg"));
+});
+
+test("Supabase gallery survives reconnects and rejects anonymous writes and stale revisions", { skip: !url || !secret }, async () => {
+  const chain = `devnet-${Date.now()}`;
+  const first = supabase(url!, secret!, chain);
+  const second = supabase(url!, secret!, chain);
+  const id = "gallery";
+  await first.campaigns.register(id, campaign);
+  const path = `${chain}/${id}/${randomUUID()}.webp`;
+  const image = await normalizeCampaignImage(await readFile(new URL("../../seed/shops/cafe-lo-de-marta.jpg", import.meta.url)));
+  const photo = { path, alt: "Mostrador" };
+  const key = process.env.TEST_SUPABASE_ANON_KEY;
+  assert.ok(key);
+  try {
+    await first.media.upload(path, image);
+    assert.deepEqual(await second.media.get(id), { photos: [], revision: null });
+    await first.media.save(id, null, [photo]);
+    await assert.rejects(second.media.save(id, null, []), StorageConflict);
+    const saved = await second.media.get(id);
+    assert.deepEqual(saved?.photos, [photo]);
+    assert.ok(saved?.revision);
+    const download = await fetch(second.media.publicUrl(path));
+    assert.equal(download.status, 200);
+    assert.deepEqual(Buffer.from(await download.arrayBuffer()), image);
+    const write = await fetch(`${url}/storage/v1/object/campaign-images/${chain}/${id}/anon.webp`, {
+      method: "POST", headers: { apikey: key, "Content-Type": "image/webp" }, body: new Uint8Array(image),
+    });
+    assert.equal(write.ok, false);
+    await second.media.save(id, saved.revision, []);
+    await assert.rejects(first.media.save(id, saved.revision, [photo]), StorageConflict);
+  } finally {
+    await first.media.remove(path);
+  }
 });
 
 test("public API roles cannot read storage tables", { skip: !url }, async () => {
@@ -128,9 +170,17 @@ test("public API roles cannot read storage tables", { skip: !url }, async () => 
 
 test("import validates both file formats, preserves backups and reports conflicts", async t => {
   const source = await mkdtemp(join(tmpdir(), "adelanto-campaigns-"));
-  const target = await mkdtemp(join(tmpdir(), "adelanto-storage-"));
-  t.after(() => Promise.all([source, target].map(dir => rm(dir, { recursive: true, force: true }))));
-  const store = filesystem(target, "preprod").campaigns;
+  t.after(() => rm(source, { recursive: true, force: true }));
+  const records = new Map<string, Publication>();
+  const store: CampaignStore = {
+    async list() { return [...records.keys()]; },
+    async get(id) { return records.get(id) ?? null; },
+    async register(id, record) {
+      const result = change(records.get(id) ?? null, record);
+      records.set(id, record);
+      return result;
+    },
+  };
   const options = { folder: source, store };
   await writeFile(join(source, "cafe-lo-de-marta.json"), JSON.stringify(deployment));
   await writeFile(join(source, "another.json"), JSON.stringify(campaign));
@@ -146,8 +196,10 @@ test("import validates both file formats, preserves backups and reports conflict
 });
 
 test("backend selection and connection failures", async () => {
-  assert.equal(storageConfig({}).backend, "filesystem");
-  assert.throws(() => storageConfig({ ADELANTO_STORAGE: "supabase" }), StorageUnavailable);
+  assert.throws(() => storageConfig({}), StorageUnavailable);
+  assert.deepEqual(storageConfig({ SUPABASE_URL: "http://127.0.0.1", SUPABASE_SECRET_KEY: "test" }), {
+    url: "http://127.0.0.1", key: "test",
+  });
   const unavailable = supabase("http://127.0.0.1:1", "test", "preprod");
   await assert.rejects(unavailable.campaigns.register("cafe", campaign), StorageUnavailable);
 });

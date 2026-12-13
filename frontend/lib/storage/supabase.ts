@@ -1,6 +1,9 @@
+import { randomUUID } from "node:crypto";
+import { z } from "zod";
+import { CAMPAIGN_IMAGES_BUCKET, storedPhoto, type StoredPhoto } from "../campaign-media";
 import { createClient } from "@supabase/supabase-js";
 import type { Database, Json, Tables, TablesInsert } from "./database.types";
-import { change, StorageConflict, StorageUnavailable, type AdelantoStorage, type Draft, type Publication, type Submission } from "./types";
+import { change, StorageConflict, StorageUnavailable, type AdelantoStorage, type Draft, type Presentation, type Publication, type Submission } from "./types";
 
 function check(error: { code: string } | null) {
   if (error) throw new StorageUnavailable("Supabase storage request failed.");
@@ -30,7 +33,7 @@ function submissionOf(row: Tables<"transaction_submissions">): Submission {
   };
 }
 
-export function supabase(url: string, secret: string, chain: string): AdelantoStorage {
+export function supabase(url: string, secret: string, chain: string) {
   if (typeof window !== "undefined") throw new StorageUnavailable("Storage is server only.");
   let db;
   try {
@@ -57,7 +60,41 @@ export function supabase(url: string, secret: string, chain: string): AdelantoSt
     check(error);
     return data && submissionOf(data);
   };
+  const images = db.storage.from(CAMPAIGN_IMAGES_BUCKET);
   return {
+    media: {
+      async get(id: string) {
+        const { data, error } = await db.from("campaigns").select("gallery, gallery_revision")
+          .eq("chain", chain).eq("id", id).maybeSingle();
+        check(error);
+        if (!data) return null;
+        return { photos: z.array(storedPhoto).parse(data.gallery), revision: data.gallery_revision };
+      },
+      async save(id: string, previous: string | null, photos: StoredPhoto[], fields?: Pick<Presentation, "shop" | "neighborhood" | "purpose">) {
+        const update = db.from("campaigns").update({ ...fields, gallery: photos, gallery_revision: randomUUID() })
+          .eq("chain", chain).eq("id", id);
+        const { data, error } = await (previous === null ? update.is("gallery_revision", null) :
+          update.eq("gallery_revision", previous)).select("id").maybeSingle();
+        check(error);
+        if (!data) throw new StorageConflict();
+      },
+      publicUrl(path: string) {
+        return images.getPublicUrl(path).data.publicUrl;
+      },
+      async upload(path: string, bytes: Buffer, allowExisting = false) {
+        const { error } = await images.upload(path, new Uint8Array(bytes), {
+          contentType: "image/webp", cacheControl: "31536000",
+        });
+        if (error) {
+          if (allowExisting && (await images.exists(path)).data) return;
+          throw new StorageUnavailable("Supabase image upload failed.");
+        }
+      },
+      async remove(path: string) {
+        const { error } = await images.remove([path]);
+        if (error) console.error("Supabase could not delete a campaign image", path);
+      },
+    },
     campaigns: {
       async list() {
         const ids: string[] = [];
@@ -149,5 +186,5 @@ export function supabase(url: string, secret: string, chain: string): AdelantoSt
         return String(count ?? 0);
       },
     },
-  };
+  } satisfies AdelantoStorage & { media: unknown };
 }

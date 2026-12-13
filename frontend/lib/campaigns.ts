@@ -24,7 +24,7 @@ type Campaign = {
   neighborhood: string;
   /** What the money is for, as the shop would say it. */
   purpose: string;
-  /** A photo under /public, or null when the shop has none. */
+  /** The seed image reference used when importing this shop. */
   photo: string | null;
   photoAlt: string;
   /** The checks the shop has passed; its level follows from them. */

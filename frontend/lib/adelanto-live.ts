@@ -1,3 +1,4 @@
+import type { CampaignPhoto } from "./campaign-media";
 import { linearVested } from "cardano-hackathon-off-chain/math";
 
 export type AdelantoNetwork = {
@@ -18,8 +19,7 @@ export type ChainCampaign = {
   shop: string;
   neighborhood: string;
   purpose: string;
-  photo: string | null;
-  photoAlt: string;
+  photos: CampaignPhoto[];
   status: "fundraising" | "settled" | "cancelled";
   target: string;
   raised: string;

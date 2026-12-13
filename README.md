@@ -25,6 +25,7 @@ real campaigns and submits the sample contributions on Cardano Preprod.
 Their deployment references and shop descriptions are published in Supabase.
 
 Follow the [Preprod seed and import instructions](frontend/README.md#import-preprod-campaigns).
+The [storage guide](frontend/README.md#storage) covers the Supabase credentials and image migration.
 For an existing campaign, use the
 [registry upgrade commands](off-chain/README.md#upgrade-an-existing-campaign).
 

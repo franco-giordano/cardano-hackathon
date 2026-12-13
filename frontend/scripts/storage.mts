@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import { existsSync } from "node:fs";
 import { readFile } from "node:fs/promises";
 import { resolve } from "node:path";
@@ -5,12 +6,37 @@ import { AdelantoCampaign, chainTime } from "cardano-hackathon-off-chain";
 import { createProvider, loadConnectionEnv, resolveNetwork } from "cardano-hackathon-off-chain/node";
 import { chainOf, storageFor, storageRoot, workspace } from "../lib/storage";
 import { importCampaigns } from "../lib/storage/import-campaigns";
-import { StorageUnavailable } from "../lib/storage/types";
+import { normalizeCampaignImage } from "../lib/campaign-image-server";
+import { StorageConflict, StorageUnavailable, type Publication } from "../lib/storage/types";
 
 function connectionEnv() {
   const result = loadConnectionEnv([resolve(workspace, "../.env")]);
   if (!result.ok) throw new StorageUnavailable("Configure the Cardano connection first.");
   return result.env;
+}
+
+function migrateImage(chain: string, store: ReturnType<typeof storageFor>) {
+  return async (id: string, { presentation: { photo, photoAlt } }: Publication) => {
+    if (!photo) return;
+    const gallery = await store.media.get(id);
+    if (!gallery || gallery.revision !== null) return;
+    const filename = /^\/shops\/([a-z0-9-]+\.(?:jpg|png))$/.exec(photo)?.[1];
+    const alt = photoAlt.trim();
+    if (!filename || !alt || alt.length > 200) {
+      throw new StorageUnavailable(`Campaign ${id} needs a seed image under seed/shops/ and alt text.`);
+    }
+    const source = await readFile(resolve(workspace, "seed/shops", filename));
+    const bytes = await normalizeCampaignImage(source);
+    const digest = createHash("sha256").update(bytes).digest("hex");
+    const path = `${chain}/${id}/seed-${digest}.webp`;
+    await store.media.upload(path, bytes, true);
+    try {
+      await store.media.save(id, null, [{ path, alt }]);
+    } catch (error) {
+      // A simultaneous import or merchant edit already set up the gallery.
+      if (!(error instanceof StorageConflict)) throw error;
+    }
+  };
 }
 
 async function main() {
@@ -33,11 +59,25 @@ async function main() {
     return;
   }
 
+  if (command === "migrate-images" && args.length === 1 && /^(preprod|preview|mainnet|devnet-[0-9]+)$/.test(args[0])) {
+    const chain = args[0];
+    const store = storageFor(chain);
+    const migrate = migrateImage(chain, store);
+    for (const id of await store.campaigns.list()) {
+      const record = await store.campaigns.get(id);
+      if (record) await migrate(id, record);
+    }
+    console.log(`Campaign image migration completed for ${chain}.`);
+    return;
+  }
+
   let summary;
   if ((command === "seed-preprod" && !positional.length) ||
       (command === "import-campaign" && positional.length === 1)) {
+    const store = storageFor("preprod");
     summary = await importCampaigns({
-      store: storageFor("preprod").campaigns, folder: resolve(storageRoot, "preprod"),
+      store: store.campaigns, folder: resolve(storageRoot, "preprod"),
+      onImported: migrateImage("preprod", store),
       ids: positional.length ? positional : undefined, dryRun, report,
     });
   } else if (command === "seed-devnet" && !args.length) {
@@ -46,13 +86,16 @@ async function main() {
     const provider = createProvider(env.provider);
     const network = await resolveNetwork(env, provider);
     const seeds = JSON.parse(await readFile(resolve(workspace, "seed/campaigns.json"), "utf8")) as { id: string }[];
+    const chain = chainOf(network);
+    const store = storageFor(chain);
     summary = await importCampaigns({
-      store: storageFor(chainOf(network)).campaigns, folder: resolve(storageRoot, "devnet"),
+      store: store.campaigns, folder: resolve(storageRoot, "devnet"),
+      onImported: migrateImage(chain, store),
       ids: seeds.map(seed => seed.id), report,
       validate: async ({ deployment }) => Boolean(await new AdelantoCampaign({ provider, network }, deployment).readState()),
     });
   } else {
-    console.error("Usage: storage seed-preprod [--dry-run] | import-campaign ID [--dry-run] | seed-devnet | cleanup");
+    console.error("Usage: storage seed-preprod [--dry-run] | import-campaign ID [--dry-run] | seed-devnet | migrate-images CHAIN | cleanup");
     process.exitCode = 1;
     return;
   }

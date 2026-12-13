@@ -18,19 +18,20 @@ const FOOTER =
   "mt-space-xs flex flex-wrap items-center justify-between gap-space-sm border-t border-primary-container pt-space-sm";
 
 function Card({ campaign, first }: { campaign: ChainCampaign; first: boolean }) {
+  const cover = campaign.photos[0];
   const progress = Number(BigInt(campaign.raised) * 100n / BigInt(campaign.target));
   return (
     <Link
       href={`/campana/${campaign.id}`}
       className="flex flex-col border border-primary-container bg-surface-container-lowest transition-colors hover:bg-surface-container-low"
     >
-      {campaign.photo && (
+      {cover && (
         <div className="aspect-[3/2] w-full overflow-hidden border-b border-primary-container">
           <Image
-            src={campaign.photo}
-            alt={campaign.photoAlt}
+            src={cover.url}
+            alt={cover.alt}
             width={960}
-            height={644}
+            height={640}
             sizes="(min-width: 96rem) 26rem, (min-width: 80rem) 23rem, (min-width: 64rem) 31rem, (max-width: 28rem) 100vw, 28rem"
             priority={first}
             className="h-full w-full object-cover"
