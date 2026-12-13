@@ -16,6 +16,7 @@
   "dependencies": {
     "@supabase/supabase-js": "2.120.0",
     "cardano-hackathon-off-chain": "file:../off-chain",
+    "jsqr": "1.4.0",
     "next": "16.5.1",
     "qrcode": "1.5.4",
     "react": "19.3.1",

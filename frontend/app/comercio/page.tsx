@@ -6,6 +6,7 @@ import Link from "next/link";
 import { useChainCampaigns } from "@/components/chain-hooks";
 import { useWallet } from "@/components/wallet-context";
 import { Header, Page } from "@/components/header";
+import { RedemptionScanner } from "@/components/redemption-scanner";
 import { Tabs } from "@/components/tabs";
 import { readyToSettle, formatAda, formatDateTime, splitCampaigns } from "@/lib/adelanto-live";
 import { BUTTON_STYLE, GRID_STYLE, TITLE_STYLE } from "@/lib/styles";
@@ -61,7 +62,8 @@ export default function ShopDashboard() {
             </>
           )}
         <Link href="/comercio/crear" className={`${BUTTON_STYLE.primary} lg:self-start`}>Crear una campaña</Link>
-        <p>Para confirmar un canje, abrí el enlace o escaneá el código que te comparte el cliente.</p>
+        <p>Para confirmar un canje, escaneá el QR del cliente o abrí el enlace que te comparte.</p>
+        <RedemptionScanner />
       </Page>
     </>
   );

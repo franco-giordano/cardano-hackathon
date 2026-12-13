@@ -43,6 +43,11 @@ function loadEnv() {
   return result.env;
 }
 
+const transactionExplorers: Partial<Record<CardanoConnectionEnv["network"], string>> = {
+  preprod: "https://preprod.cardanoscan.io/transaction/",
+  preview: "https://preview.cardanoscan.io/transaction/",
+};
+
 function networkOf(env: CardanoConnectionEnv): AdelantoNetwork {
   const admin = env.provider.kind === "yaci" ? env.provider.adminUrl : undefined;
   const url = admin ? new URL(admin) : null;
@@ -51,6 +56,7 @@ function networkOf(env: CardanoConnectionEnv): AdelantoNetwork {
     name: env.provider.kind === "yaci" ? "Devnet local" : env.network,
     networkId: env.provider.kind === "yaci" ? 0 : env.networkId,
     localWallet: isLocal ? new URL("/wallet", url).href : null,
+    transactionExplorer: env.provider.kind === "yaci" ? null : transactionExplorers[env.network] ?? null,
   };
 }
 

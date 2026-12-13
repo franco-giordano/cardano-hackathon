@@ -132,11 +132,18 @@ export function useTransaction(refresh?: () => void) {
 }
 
 export function TransactionStatus({ notice, hash }: { notice?: string; hash?: string }) {
+  const { network } = useWallet();
+  const explorer = network?.transactionExplorer;
   if (!notice && !hash) return null;
   return (
     <div role="status" className="break-all font-body-sm text-body-sm text-primary">
       {notice}
-      {hash && <p className="mt-space-xs font-mono text-xs">{hash}</p>}
+      {hash && (explorer ? (
+        <a href={explorer + encodeURIComponent(hash)} target="_blank" rel="noopener noreferrer"
+          className="mt-space-xs inline-block underline">
+          Ver comprobante
+        </a>
+      ) : <p className="mt-space-xs font-mono text-xs">{hash}</p>)}
     </div>
   );
 }

@@ -4,6 +4,7 @@ import { useMemo, useState } from "react";
 import QRCode from "qrcode";
 
 import { parseUnits, formatCredits } from "@/lib/adelanto-live";
+import { redemptionPath } from "@/lib/redemption-link";
 import { BUTTON_STYLE } from "@/lib/styles";
 import { TransactionStatus, useTransaction } from "./chain-hooks";
 
@@ -23,7 +24,7 @@ export function RedemptionVoucher({ campaignId, credits }: { campaignId: string;
   const tx = useTransaction();
   const amount = parseUnits(amountText);
   const valid = amount > 0n && amount <= credits;
-  const link = tx.redemption ? `${window.location.origin}/comercio/canje/${tx.redemption}` : null;
+  const link = tx.redemption ? `${window.location.origin}${redemptionPath(tx.redemption)}` : null;
   const qr = useMemo(() => link ? qrPath(link) : null, [link]);
 
   return (
@@ -42,8 +43,8 @@ export function RedemptionVoucher({ campaignId, credits }: { campaignId: string;
       {qr && link && (
         <>
           <a href={link} className="break-all underline">Enlace para confirmar el canje</a>
-          <svg role="img" aria-label="Código de confirmación para el comercio" viewBox={`0 0 ${qr.size} ${qr.size}`}
-            className="mx-auto w-48 border-8 border-white bg-white text-primary-container">
+          <svg role="img" aria-label="Código de confirmación para el comercio" viewBox={`-4 -4 ${qr.size + 8} ${qr.size + 8}`}
+            className="mx-auto w-48 bg-white text-black">
             <path d={qr.path} fill="currentColor" />
           </svg>
         </>

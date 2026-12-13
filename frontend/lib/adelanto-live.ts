@@ -5,6 +5,7 @@ export type AdelantoNetwork = {
   name: string;
   networkId: number;
   localWallet: string | null;
+  transactionExplorer: string | null;
 };
 
 /**
