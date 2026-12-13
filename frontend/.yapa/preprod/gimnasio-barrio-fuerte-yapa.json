@@ -1,0 +1,31 @@
+{
+  "deployment": {
+    "registry": {
+      "seedUtxo": {
+        "txHash": "12c4c15f67043c683c6b6dd18fb9de94dd958ca4d9c4e56a48e64bf06f0ae8b5",
+        "outputIndex": 1
+      },
+      "applyDelay": 60000,
+      "authKeyHash": "f59de17e99af4cce5888404613f2beea1e7bd3362022d14c893da3eb"
+    },
+    "merchantSeed": {
+      "txHash": "9306db598d00b7262aa803116d7c4be7a2bfefa152374cc5cc64f42023ec23e7",
+      "outputIndex": 1
+    },
+    "campaignSettings": {
+      "seedUtxo": {
+        "txHash": "e56ac6ceb53f7d9303d8f9d84cb796cbac20a4922f6d99c7907de00443a02362",
+        "outputIndex": 1
+      },
+      "applyDelay": 60000,
+      "authKeyHash": "f59de17e99af4cce5888404613f2beea1e7bd3362022d14c893da3eb"
+    }
+  },
+  "presentation": {
+    "shop": "Gimnasio Barrio Fuerte",
+    "neighborhood": "Chacarita",
+    "purpose": "Para renovar las máquinas",
+    "photo": "/shops/gimnasio-barrio-fuerte.png",
+    "photoAlt": "La sala de pesas de Gimnasio Barrio Fuerte"
+  }
+}

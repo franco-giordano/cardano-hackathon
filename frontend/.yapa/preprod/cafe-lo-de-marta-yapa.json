@@ -1,0 +1,31 @@
+{
+  "deployment": {
+    "registry": {
+      "seedUtxo": {
+        "txHash": "b20a6f3a9ccfcf7dd8f0f1684d5b16098617f418af266e7151a619cb87d747a3",
+        "outputIndex": 1
+      },
+      "applyDelay": 60000,
+      "authKeyHash": "f59de17e99af4cce5888404613f2beea1e7bd3362022d14c893da3eb"
+    },
+    "merchantSeed": {
+      "txHash": "64d3c0f3a81fa774f0494f8bb27892d06c57fad1224457944352ba298b97d670",
+      "outputIndex": 1
+    },
+    "campaignSettings": {
+      "seedUtxo": {
+        "txHash": "e56ac6ceb53f7d9303d8f9d84cb796cbac20a4922f6d99c7907de00443a02362",
+        "outputIndex": 1
+      },
+      "applyDelay": 60000,
+      "authKeyHash": "f59de17e99af4cce5888404613f2beea1e7bd3362022d14c893da3eb"
+    }
+  },
+  "presentation": {
+    "shop": "Café Lo de Marta",
+    "neighborhood": "Palermo",
+    "purpose": "Para comprar una máquina de espresso nueva",
+    "photo": "/shops/cafe-lo-de-marta.png",
+    "photoAlt": "El salón de Café Lo de Marta"
+  }
+}

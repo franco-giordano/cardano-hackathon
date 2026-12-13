@@ -1,0 +1,31 @@
+{
+  "deployment": {
+    "registry": {
+      "seedUtxo": {
+        "txHash": "448c22941dc45d074d62c165b6a0dfe1727a22fa6994160b5c89256e95ce5ce9",
+        "outputIndex": 1
+      },
+      "applyDelay": 60000,
+      "authKeyHash": "f59de17e99af4cce5888404613f2beea1e7bd3362022d14c893da3eb"
+    },
+    "merchantSeed": {
+      "txHash": "15520087baaf5b1cbf4e288c05a9bb5df57c0d6e625c2f6c38bbd438f93b1972",
+      "outputIndex": 1
+    },
+    "campaignSettings": {
+      "seedUtxo": {
+        "txHash": "e56ac6ceb53f7d9303d8f9d84cb796cbac20a4922f6d99c7907de00443a02362",
+        "outputIndex": 1
+      },
+      "applyDelay": 60000,
+      "authKeyHash": "f59de17e99af4cce5888404613f2beea1e7bd3362022d14c893da3eb"
+    }
+  },
+  "presentation": {
+    "shop": "Pizzería La Nonna",
+    "neighborhood": "Boedo",
+    "purpose": "Para sumar un horno a leña",
+    "photo": "/shops/pizzeria-la-nonna.png",
+    "photoAlt": "Una pizza servida en el salón de Pizzería La Nonna"
+  }
+}

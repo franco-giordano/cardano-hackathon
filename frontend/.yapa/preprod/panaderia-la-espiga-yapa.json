@@ -1,0 +1,31 @@
+{
+  "deployment": {
+    "registry": {
+      "seedUtxo": {
+        "txHash": "296bbad191a45282dd670132e050250042e43d7f5319aacaf05b57fb2390e17d",
+        "outputIndex": 1
+      },
+      "applyDelay": 60000,
+      "authKeyHash": "f59de17e99af4cce5888404613f2beea1e7bd3362022d14c893da3eb"
+    },
+    "merchantSeed": {
+      "txHash": "69083314969ca4930ea9f77e85a6e27c020337a4523f102f7d5bdbdb3d898a98",
+      "outputIndex": 1
+    },
+    "campaignSettings": {
+      "seedUtxo": {
+        "txHash": "e56ac6ceb53f7d9303d8f9d84cb796cbac20a4922f6d99c7907de00443a02362",
+        "outputIndex": 1
+      },
+      "applyDelay": 60000,
+      "authKeyHash": "f59de17e99af4cce5888404613f2beea1e7bd3362022d14c893da3eb"
+    }
+  },
+  "presentation": {
+    "shop": "Panadería La Espiga",
+    "neighborhood": "Villa Crespo",
+    "purpose": "Para cambiar el horno por uno que gaste menos gas y sume una segunda tanda de pan a la tarde",
+    "photo": "/shops/panaderia-la-espiga.png",
+    "photoAlt": "El mostrador de Panadería La Espiga, lleno de pan y facturas"
+  }
+}

@@ -1,0 +1,31 @@
+{
+  "deployment": {
+    "registry": {
+      "seedUtxo": {
+        "txHash": "5f69699f57cf364e428b32bcbd8f5e670cf1c4e1989dc106d9ae75457177a7e6",
+        "outputIndex": 1
+      },
+      "applyDelay": 60000,
+      "authKeyHash": "f59de17e99af4cce5888404613f2beea1e7bd3362022d14c893da3eb"
+    },
+    "merchantSeed": {
+      "txHash": "fe4bcee6b7b9b1a0ad6770abdc9e97312dd384a6202b2ac323449991c8bd0068",
+      "outputIndex": 3
+    },
+    "campaignSettings": {
+      "seedUtxo": {
+        "txHash": "e56ac6ceb53f7d9303d8f9d84cb796cbac20a4922f6d99c7907de00443a02362",
+        "outputIndex": 1
+      },
+      "applyDelay": 60000,
+      "authKeyHash": "f59de17e99af4cce5888404613f2beea1e7bd3362022d14c893da3eb"
+    }
+  },
+  "presentation": {
+    "shop": "Librería El Gato Negro",
+    "neighborhood": "Almagro",
+    "purpose": "Para ampliar el local",
+    "photo": "/shops/libreria-el-gato-negro.png",
+    "photoAlt": "Las estanterías de Librería El Gato Negro, del piso al techo"
+  }
+}

@@ -1,0 +1,31 @@
+{
+  "deployment": {
+    "registry": {
+      "seedUtxo": {
+        "txHash": "5a66fa830097d25e7276b1cf7ea383c3f3eba976a02fd305b3be261da9cfd1df",
+        "outputIndex": 1
+      },
+      "applyDelay": 60000,
+      "authKeyHash": "f59de17e99af4cce5888404613f2beea1e7bd3362022d14c893da3eb"
+    },
+    "merchantSeed": {
+      "txHash": "5cc216107222f42f1590ed202e0bf08a9bb0072f8aefeae786e18e1e0702bc3b",
+      "outputIndex": 1
+    },
+    "campaignSettings": {
+      "seedUtxo": {
+        "txHash": "e56ac6ceb53f7d9303d8f9d84cb796cbac20a4922f6d99c7907de00443a02362",
+        "outputIndex": 1
+      },
+      "applyDelay": 60000,
+      "authKeyHash": "f59de17e99af4cce5888404613f2beea1e7bd3362022d14c893da3eb"
+    }
+  },
+  "presentation": {
+    "shop": "Heladería Don Tito",
+    "neighborhood": "Caballito",
+    "purpose": "Para una cámara de frío más grande",
+    "photo": "/shops/heladeria-don-tito.png",
+    "photoAlt": "El frente de Heladería Don Tito"
+  }
+}

@@ -15,7 +15,9 @@ node_modules/
 # Local configuration and secrets. Commit .env.example as the template.
 .env
 .env.local
-/frontend/.yapa/
+/frontend/.yapa/*
+# Public Preprod deployment records: the README addresses derive from them.
+!/frontend/.yapa/preprod/
 /frontend/.adelanto/
 
 # Yaci DevKit runtime files (written by `just test` / `just dev` in devnet/)
