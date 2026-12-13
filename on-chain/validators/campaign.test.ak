@@ -3,11 +3,11 @@ use aiken/interval
 use campaign
 use campaign/rules
 use campaign/types.{
-  ActivateReceipt, BuyOffer, CampaignDatum, Cancel, Cancelled, Commission,
-  Contribute, Contribution, Create, Fundraising, Listing, MerchantProceeds,
-  Offer, PaymentTag, PrincipalRefund, Receipt, Redeem, RefundReceipt,
-  ReturnedOffer, SaleCredits, SalePayment, Settle, Settled, State, Terms,
-  UpdateSupply, UseReceipt, WithdrawOffer, credit_token, receipt_token,
+  ActivateReceipt, ActivatedCredits, BuyOffer, CampaignDatum, Cancel, Cancelled,
+  Commission, Contribute, Contribution, Create, Fundraising, Listing,
+  MerchantProceeds, Offer, PaymentTag, PrincipalRefund, Receipt, Redeem,
+  RefundReceipt, ReturnedOffer, SaleCredits, SalePayment, Settle, Settled, State,
+  Terms, UpdateSupply, UseReceipt, WithdrawOffer, credit_token, receipt_token,
   state_token,
 }
 use campaign/vesting
@@ -482,7 +482,8 @@ fn activation_tx(current, lock) {
       Pair(Spend(receipt_ref()), activate),
       Pair(Mint(test_policy_id), update),
     ],
-    validity_range: interval.after(deadline + vesting_duration),
+    validity_range: interval.after(deadline),
+    extra_signatories: [buyer],
   }
 }
 
@@ -493,8 +494,109 @@ fn activate_with_lock(lock) {
   )
 }
 
-test activates_after_vesting_ends_without_buyer_signature() {
+test activates_at_vesting_start_and_locks_all_credits() {
   activate_with_lock(vesting_output(vesting_datum(deadline), face))
+}
+
+fn activation_payout(recipient, ada, credits) {
+  Output {
+    ..key_output(recipient, ada, credits),
+    datum: InlineDatum(
+      PaymentTag { source: receipt_ref(), purpose: ActivatedCredits },
+    ),
+  }
+}
+
+fn partial_activation() {
+  let lock = vesting_output(vesting_datum(deadline), face / 2)
+  let tx = activation_tx(settled(), lock)
+  Transaction {
+    ..tx,
+    validity_range: interval.between(
+      deadline + vesting_duration / 2,
+      deadline + vesting_duration,
+    ),
+    outputs: [activation_payout(buyer, reserve, face / 2), lock],
+  }
+}
+
+test activation_pays_vested_credits_and_locks_the_remainder() {
+  logic_spend(with_delegate(partial_activation(), version_one), version_one)
+}
+
+test activation_pays_all_credits_and_returns_deposit_at_end() {
+  let payout = activation_payout(buyer, reserve, face)
+  let tx = activation_tx(settled(), payout)
+  mint(
+    UpdateSupply,
+    Transaction {
+      ..tx,
+      validity_range: interval.after(deadline + vesting_duration),
+    },
+  )
+}
+
+test activation_requires_buyer_signature() fail {
+  mint(
+    UpdateSupply,
+    Transaction { ..partial_activation(), extra_signatories: [other] },
+  )
+}
+
+test activation_requires_finite_lower_bound() fail {
+  mint(
+    UpdateSupply,
+    Transaction {
+      ..partial_activation(),
+      validity_range: interval.before(deadline + vesting_duration),
+    },
+  )
+}
+
+test activation_rejects_overpayment_before_the_end() fail {
+  let tx = partial_activation()
+  mint(
+    UpdateSupply,
+    Transaction {
+      ..tx,
+      outputs: [
+        activation_payout(buyer, reserve, face / 2 + 1),
+        vesting_output(vesting_datum(deadline), face / 2 - 1),
+      ],
+    },
+  )
+}
+
+test activation_rejects_payout_to_another_wallet() fail {
+  let tx = partial_activation()
+  expect [_, lock] = tx.outputs
+  mint(
+    UpdateSupply,
+    Transaction {
+      ..tx,
+      outputs: [activation_payout(other, reserve, face / 2), lock],
+    },
+  )
+}
+
+test activation_cannot_reuse_a_claim_continuation() fail {
+  let tx = partial_activation()
+  let existing = Input {
+    output_reference: mock_output_reference(20),
+    output: vesting_output(vesting_datum(deadline), face),
+  }
+  mint(UpdateSupply, Transaction { ..tx, inputs: [existing, ..tx.inputs] })
+}
+
+test full_activation_rejects_payout_missing_the_receipt_deposit() fail {
+  let tx = activation_tx(settled(), activation_payout(buyer, reserve - 1, face))
+  mint(
+    UpdateSupply,
+    Transaction {
+      ..tx,
+      validity_range: interval.after(deadline + vesting_duration),
+    },
+  )
 }
 
 test activation_requires_settled_state() fail {

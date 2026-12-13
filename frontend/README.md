@@ -71,13 +71,17 @@ previous one do not show up in the web app: start a fresh devnet and run
 
 When the deadline passes, **Liquidar campaña** (Settle campaign) releases
 the net funds raised to the shop and starts the vesting schedule. In
-**Mis créditos**, **Activar cupón** moves each receipt into the vesting
-contract, using the original settlement time. The campaign then moves to **Cerradas** (Closed), in
+**Mis créditos**, **Activar cupón** sends the credits already vested to the
+buyer's wallet in the same transaction. Any remaining credits stay in
+ContractsLibrary Linear Vesting on the original schedule. If all credits
+have vested, activation also returns the receipt's ADA deposit. The campaign
+moves to **Cerradas** (Closed) at settlement, in
 **Explorar** (Explore) and in **Tu comercio**, together with the cancelled
 ones.
 **Mis créditos** summarizes each campaign in a few lines: how much you
 contributed in total, how much is left to claim and how much you can claim
-now. **Retirar** (Claim) moves what has vested so far to your wallet and is
+now. **Retirar** (Claim) moves credits that have vested since activation or
+the last claim to your wallet and is
 signed by the contributor. If you contributed more than once, it asks for one
 signature per contribution, because each one has its own vesting output. With
 the credits in the wallet, the customer signs the redemption and shares its

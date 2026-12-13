@@ -308,11 +308,11 @@ async function demo(connection: AdelantoConnection, provider: ChainProvider, mod
     console.log("Waiting for the on-chain deadline to settle below target.");
     await waitUntil(provider, deadline);
     await submit(provider, "Settlement", await campaign.settle(platform));
+    const { datum } = (await campaign.readState())!;
+    if (datum.status.kind !== "settled") throw new Error("Expected a settled campaign");
     const [receipt] = await campaign.readReceipts();
-    await submit(provider, "Coupon activation", await campaign.activate(platform, receipt.utxo.input));
-    const [vesting] = await campaign.readVestings();
-    await waitUntil(provider, vesting.datum.startTime + 15_000);
-    await submit(provider, "Vested credits claimed", await campaign.claim(buyer, vesting.utxo.input));
+    await waitUntil(provider, datum.status.at + 15_000);
+    await submit(provider, "Coupon activated and vested credits claimed", await campaign.activate(buyer, receipt.utxo.input));
     await submit(provider, "Credit redemption", await campaign.redeem(buyer, 5_000_000n), [buyer, merchant]);
   }
   await show(campaign, buyerAddress);
@@ -426,7 +426,7 @@ async function run(command: string | undefined, args: string[]) {
     case "cancel":
       return submit(provider, "Cancellation", await campaign.cancel(await wallet("platform")));
     case "activate":
-      return submit(provider, "Coupon activation", await campaign.activate(await wallet("buyer"), parseRef(args[1])));
+      return submit(provider, "Coupon activation and vested credit payout", await campaign.activate(await wallet("buyer"), parseRef(args[1])));
     case "refund":
       return submit(provider, "Refund", await campaign.refund(await wallet("buyer"), parseRef(args[1])));
     case "claim":

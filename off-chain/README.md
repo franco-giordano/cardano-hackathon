@@ -25,8 +25,8 @@ Each run generates distinct platform, merchant and buyer wallets and funds
 them with the devnet faucet. The commands submit actual transactions to the
 local Cardano node and print their transaction hashes. The settlement flow
 raises 20 ADA against a 100 ADA target, waits for the deadline, pays the
-merchant, activates the receipt into Linear Vesting, claims partway through the
-schedule and redeems some of the claimed credits. The
+merchant, activates the receipt partway through the schedule to receive the
+vested credits, and redeems some of those credits. The
 cancellation flow returns the buyer's principal and receipt deposit.
 
 `adelanto demo web <seed.json> <folder>` opens the campaigns listed in a seed
@@ -70,7 +70,9 @@ just -f off-chain/Justfile adelanto show /tmp/adelanto-campaign.json
 The opening example vests credits over 120 seconds with zero start delay.
 The duration and delay arguments are both in seconds. At the deadline, use
 `settle` to pay the merchant and start the vesting schedule. Use `activate`
-to turn each receipt into a vesting output for its buyer.
+with the original buyer's wallet to receive the credits vested so far and
+lock the remainder in ContractsLibrary Linear Vesting on the original schedule.
+If all credits have vested, activation also returns the receipt's ADA deposit.
 Use `show` to see each vesting output's `remaining` and `claimable` balances.
 It accepts a payment address to filter receipts and vesting outputs and show
 that wallet's issued balance.
@@ -84,7 +86,7 @@ just -f off-chain/Justfile adelanto claim /tmp/adelanto-campaign.json '<vesting 
 
 Use the current vesting `ref` from `show`. After a partial claim, `show`
 returns the new reference for the remaining balance. A buyer can also wait
-until the full balance has vested and claim it in one transaction. Use `cancel`
+until the full balance has vested and receive it in a single activation. Use `cancel`
 before settlement, then use `refund <campaign.json> <receipt txhash#index>`
 to return each buyer’s principal and deposit. See `adelanto --help` for redemption,
 transfers and marketplace commands. Amounts are in lovelace and atomic credit

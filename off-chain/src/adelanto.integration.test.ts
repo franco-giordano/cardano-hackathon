@@ -68,11 +68,12 @@ it.runIf(live)("settles, activates coupons, claims, sells, redeems and refunds A
     return { campaign, deadline };
   }
 
-  const { campaign, deadline } = await open(45_000, 40_000);
+  const { campaign, deadline } = await open(60_000, 55_000);
   await submit(await campaign.contribute(buyer.wallet, 20_000_000n));
+  await submit(await campaign.contribute(secondBuyer.wallet, 4_000_000n));
   expect(await campaign.readCreditBalance(buyer.address)).toBe(0n);
-  expect((await campaign.readState())?.datum.escrow).toBe(20_000_000n);
-  expect((await campaign.readReceipts())[0].datum).toEqual({
+  expect((await campaign.readState())?.datum.escrow).toBe(24_000_000n);
+  expect((await campaign.readReceipts()).find(({ datum }) => datum.buyer === buyer.key)?.datum).toEqual({
     buyer: buyer.key, principal: 20_000_000n,
   });
   await expect(campaign.settle(platform.wallet)).rejects.toThrow("deadline");
@@ -82,34 +83,54 @@ it.runIf(live)("settles, activates coupons, claims, sells, redeems and refunds A
   const settlementUtxos = await provider.fetchUTxOs(settlement.txHash);
   expect(settlementUtxos).toEqual(expect.arrayContaining([
     expect.objectContaining({ output: expect.objectContaining({
-      address: merchant.address, amount: [expect.objectContaining({ unit: "lovelace", quantity: "19200000" })],
+      address: merchant.address, amount: [expect.objectContaining({ unit: "lovelace", quantity: "23040000" })],
     }) }),
   ]));
   const state = (await campaign.readState())!.datum;
-  expect(state.status.kind).toBe("settled");
-  const [receipt] = await campaign.readReceipts();
-  expect(receipt.datum.buyer).toBe(buyer.key);
+  if (state.status.kind !== "settled") throw new Error("Expected a settled campaign");
+  const receiptsToActivate = await campaign.readReceipts();
+  const receipt = receiptsToActivate.find(({ datum }) => datum.buyer === buyer.key)!;
+  const fullReceipt = receiptsToActivate.find(({ datum }) => datum.buyer === secondBuyer.key)!;
   expect(await campaign.readVestings()).toHaveLength(0);
   expect(await campaign.readCreditBalance(buyer.address)).toBe(0n);
-  await submit(await campaign.activate(platform.wallet, receipt.utxo.input));
-  expect(await campaign.readReceipts()).toHaveLength(0);
+  await expect(campaign.activate(platform.wallet, receipt.utxo.input)).rejects.toThrow("buyer wallet");
+  const start = state.status.at + 5_000;
+  await waitUntil(provider, start + 12_000);
+  await submit(await campaign.activate(buyer.wallet, receipt.utxo.input));
+  expect(await campaign.readReceipts()).toHaveLength(1);
   const [lock] = await campaign.readVestings();
-  expect(lock.remaining).toBe(25_000_000n);
+  const activated = await campaign.readCreditBalance(buyer.address);
+  expect(activated).toBeGreaterThan(0n);
+  expect(lock.remaining).toBe(25_000_000n - activated);
+  expect(lock.datum.vesting[0].total).toBe(25_000_000n);
   expect(lock.datum.beneficiary).toEqual({ kind: "key", hash: buyer.key });
-  expect(lock.datum.startTime).toBe(state.status.kind === "settled" ? state.status.at + 5_000 : null);
-  expect(lock.datum.endTime - lock.datum.startTime).toBe(45_000);
+  expect(lock.datum.startTime).toBe(start);
+  expect(lock.datum.endTime - lock.datum.startTime).toBe(60_000);
   await expect(campaign.claim(platform.wallet, lock.utxo.input)).rejects.toThrow("beneficiary wallet");
-  await waitUntil(provider, lock.datum.startTime + 12_000);
+  await waitUntil(provider, start + 30_000);
   await submit(await campaign.claim(buyer.wallet, lock.utxo.input));
   const [remaining] = await campaign.readVestings();
   const claimed = await campaign.readCreditBalance(buyer.address);
-  expect(claimed).toBeGreaterThan(0n);
+  expect(claimed).toBeGreaterThan(activated);
   expect(remaining.remaining).toBe(25_000_000n - claimed);
   await expect(campaign.claim(buyer.wallet, lock.utxo.input)).rejects.toThrow("current reference");
   await waitUntil(provider, lock.datum.endTime);
   await submit(await campaign.claim(buyer.wallet, remaining.utxo.input));
   expect(await campaign.readVestings()).toHaveLength(0);
   expect(await campaign.readCreditBalance(buyer.address)).toBe(25_000_000n);
+  const fullActivation = await campaign.activate(secondBuyer.wallet, fullReceipt.utxo.input);
+  await submit(fullActivation);
+  expect(await campaign.readReceipts()).toHaveLength(0);
+  expect(await campaign.readVestings()).toHaveLength(0);
+  expect(await campaign.readCreditBalance(secondBuyer.address)).toBe(5_000_000n);
+  expect(await provider.fetchUTxOs(fullActivation.txHash)).toEqual(expect.arrayContaining([
+    expect.objectContaining({ output: expect.objectContaining({
+      address: secondBuyer.address, amount: expect.arrayContaining([
+        expect.objectContaining({ unit: "lovelace", quantity: "3000000" }),
+        expect.objectContaining({ unit: campaign.creditUnit, quantity: "5000000" }),
+      ]),
+    }) }),
+  ]));
   await submit(await campaign.transfer(buyer.wallet, secondBuyer.address, 1_000_000n));
   await submit(await campaign.list(buyer.wallet, 3_000_000n, 2_000_000n));
   const [{ utxo: offer }] = await campaign.readOffers();
@@ -122,7 +143,7 @@ it.runIf(live)("settles, activates coupons, claims, sells, redeems and refunds A
   expect(redemption.missing.map((k) => k.keyHash)).toEqual([merchant.key]);
   await submit(redemption, [merchant.wallet]);
   expect(await campaign.readOffers()).toHaveLength(0);
-  expect(await campaign.readCreditBalance(secondBuyer.address)).toBe(0n);
+  expect(await campaign.readCreditBalance(secondBuyer.address)).toBe(5_000_000n);
 
   const { campaign: cancelled } = await open(15_000, 150_000);
   const contributions = Array.from({ length: 10 }, (_, index) => ({

@@ -78,6 +78,7 @@ pub type PaymentPurpose {
   SalePayment
   SaleCredits
   ReturnedOffer
+  ActivatedCredits
 }
 
 pub type PaymentTag {

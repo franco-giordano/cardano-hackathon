@@ -95,12 +95,13 @@ fn validate_activation(tx: Transaction, policy: PolicyId) -> Bool {
   expect state.check_state(campaign.output, policy, current)
   expect Settled { at } = current.status
   expect Contribution(receipt) = state.read_output(input.output)
-  let credits = vesting.lock_receipt(
+  let credits = vesting.activate_receipt(
     tx,
     policy,
     current,
     at,
     receipt,
+    input.output_reference,
     assets.lovelace_of(input.output.value),
   )
   dict.to_pairs(assets.tokens(tx.mint, policy)) == [

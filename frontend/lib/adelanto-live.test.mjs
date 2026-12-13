@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 
-import { formatAda, formatCredits, parseUnits, scheduleLength } from "./adelanto-live.ts";
+import { formatAda, formatCredits, parseUnits, scheduleLength, vestedBy } from "./adelanto-live.ts";
 
 test("parses contributions with Argentine separators without rounding lovelace", () => {
   assert.equal(parseUnits(" 1.234,500001 "), 1_234_500_001n);
@@ -20,4 +20,12 @@ test("states the length of devnet and network vesting schedules exactly", () => 
   assert.equal(scheduleLength({ start: 0, end: 45_000 }), null);
   assert.equal(scheduleLength({ start: 0, end: 86_400_000 }), "1 día");
   assert.equal(scheduleLength({ start: 0, end: 4_838_400_000 }), "8 semanas");
+});
+
+test("estimates the activation payout per receipt using the original vesting schedule", () => {
+  const schedule = { start: 10_000, end: 20_000 };
+  const receipts = ["5", "7"];
+  assert.equal(vestedBy(receipts, schedule, schedule.start), 0n);
+  assert.equal(vestedBy(receipts, schedule, 15_000), 5n);
+  assert.equal(vestedBy(receipts, schedule, schedule.end), 12n);
 });

@@ -386,10 +386,12 @@ export class AdelantoCampaign {
   }
 
   async activate(wallet: TxWallet, ref: TxInput): Promise<BuiltTx> {
-    const [{ datum, utxo }, receipt, { params }] = await Promise.all([
-      this.current(), this.receipt(ref), this.builder.chain(),
+    const [{ datum, utxo }, receipt, now, payer, { params }] = await Promise.all([
+      this.current(), this.receipt(ref), this.now(), this.builder.readPayer(wallet), this.builder.chain(),
     ]);
     if (datum.status.kind !== "settled") throw new Error("Coupons can only be activated after settlement");
+    const buyer = receipt.datum.buyer;
+    if (buyer !== paymentKey(payer.changeAddress)) throw new Error("Activation requires the buyer wallet");
     const { terms } = datum;
     const startTime = datum.status.at + terms.vestingDelayMs;
     const endTime = startTime + terms.vestingDurationMs;
@@ -397,25 +399,38 @@ export class AdelantoCampaign {
     if (!Number.isSafeInteger(recoveryTime)) throw new Error("Vesting schedule is out of range");
 
     const face = creditFaceValue(receipt.datum.principal, terms.bonusBps);
-    const key = { kind: "key" as const, hash: receipt.datum.buyer };
-    const vesting: VestingDatum = {
-      beneficiary: key, locker: key, startTime, endTime, recoveryTime,
-      vesting: [{ policyId: this.policyId, assetName: creditToken, total: face }],
-    };
+    const vested = vestedQuantity(face, startTime, endTime, now);
+    const remaining = face - vested;
     const deposit = lovelace(receipt.utxo);
-    const lock = {
-      address: vestingScriptAddress(this.networkId),
-      value: { lovelace: deposit, [this.creditUnit]: face },
-      datum: { type: "inline" as const, data: vestingDatumToData(vesting) },
-    };
-    const part = output(lock);
-    const minimum = minCoin(part, params);
-    return this.build(wallet, [
+    const parts: PartEntry[] = [
       referenceInput({ utxo }),
       this.spend(receipt.utxo, spendAction.activateReceipt(utxo.input)),
+      guard.pubKey({ keyHash: buyer }),
+      validity({ from: now, until: now + validityMs }),
       this.mint(mConStr1([]), { [creditToken]: face, [receiptToken]: -1n }),
-      minimum > deposit ? output({ ...lock, value: { ...lock.value, lovelace: minimum } }) : part,
-    ]);
+    ];
+    if (vested > 0n) {
+      parts.push(await this.tagged(receipt.utxo, "activatedCredits", payer.changeAddress, {
+        ...(remaining === 0n ? { lovelace: deposit } : {}),
+        [this.creditUnit]: vested,
+      }));
+    }
+    if (remaining > 0n) {
+      const key = { kind: "key" as const, hash: buyer };
+      const vesting: VestingDatum = {
+        beneficiary: key, locker: key, startTime, endTime, recoveryTime,
+        vesting: [{ policyId: this.policyId, assetName: creditToken, total: face }],
+      };
+      const lock = {
+        address: vestingScriptAddress(this.networkId),
+        value: { lovelace: deposit, [this.creditUnit]: remaining },
+        datum: { type: "inline" as const, data: vestingDatumToData(vesting) },
+      };
+      const part = output(lock);
+      const minimum = minCoin(part, params);
+      parts.push(minimum > deposit ? output({ ...lock, value: { ...lock.value, lovelace: minimum } }) : part);
+    }
+    return this.build(wallet, parts);
   }
 
   async cancel(platformWallet: TxWallet): Promise<BuiltTx> {

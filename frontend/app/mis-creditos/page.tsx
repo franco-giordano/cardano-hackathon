@@ -20,14 +20,15 @@ function Holding({ campaign, refresh }: { campaign: ChainCampaign; refresh: () =
   const [progress, setProgress] = useState<string>();
   const { receipts } = campaign;
   const pending = receipts.filter((receipt) => receipt.kind === "receipt");
-  const ready = receipts.filter((receipt) => BigInt(receipt.available) > 0n);
-  const available = sumReceipts(receipts, "available");
+  const active = receipts.filter((receipt) => receipt.kind === "vesting");
+  const ready = active.filter((receipt) => BigInt(receipt.available) > 0n);
+  const available = sumReceipts(ready, "available");
+  const onActivation = vestedBy(pending.map((receipt) => receipt.credits), campaign.vesting, campaign.now);
   // What the day ends with: the schedule vests more before midnight than a
   // claim would bring right now.
-  const active = receipts.filter((receipt) => receipt.kind === "vesting");
   const byEndOfToday = vestedBy(
-    active.map((receipt) => receipt.credits), campaign.vesting, endOfDay(campaign.now),
-  ) - sumReceipts(active, "claimed");
+    receipts.map((receipt) => receipt.credits), campaign.vesting, endOfDay(campaign.now),
+  ) - sumReceipts(receipts, "claimed");
   const ends = campaign.vesting.end;
 
   async function withdraw() {
@@ -73,7 +74,7 @@ function Holding({ campaign, refresh }: { campaign: ChainCampaign; refresh: () =
             </p>
           ) : campaign.now < ends && (
             <>
-              {byEndOfToday > available && (
+              {byEndOfToday > available + onActivation && (
                 <p>Al final de hoy vas a poder retirar {formatCredits(byEndOfToday, DECIMALS)} créditos.</p>
               )}
               <p>Terminan de habilitarse el {formatDay(ends)}.</p>
@@ -87,7 +88,16 @@ function Holding({ campaign, refresh }: { campaign: ChainCampaign; refresh: () =
             onClick={() => processReceipts("activate")}>
             Activar {pending.length === 1 ? "cupón" : `${pending.length} cupones`}
           </button>
-          <p>Podés retirar los créditos que ya se hayan habilitado después de activar el cupón.</p>
+          {onActivation > 0n ? (
+            <p>Ya tenés {formatCredits(onActivation)} créditos habilitados. Los recibís en tu billetera al activar.</p>
+          ) : (
+            <p>Al activar, tus créditos quedan programados para retirarlos a medida que se habiliten.</p>
+          )}
+          {pending.length > 1 && (
+            <p className="font-body-sm text-body-sm text-on-surface-variant">
+              Tu billetera te va a pedir {pending.length} firmas, una por cada aporte.
+            </p>
+          )}
         </div>
       )}
       {pending.length > 0 && campaign.status === "cancelled" && (

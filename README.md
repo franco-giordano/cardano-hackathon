@@ -3,7 +3,8 @@
 Adelanto helps local shops fund a project by pre-selling credits customers can
 redeem at the shop. Customers contribute ADA to an on-chain escrow. When the
 campaign ends, settlement pays the shop after the platform fee and starts the
-vesting schedule. Contributors activate their receipts to claim credits. If the
+vesting schedule. Activating a receipt pays any vested credits to the buyer and
+locks the remainder with ContractsLibrary Linear Vesting. If the
 platform cancels before settlement, contributors can recover their principal
 and receipt deposits through individual refunds.
 

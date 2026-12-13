@@ -203,7 +203,7 @@ export const spendAction = {
 
 export const paymentPurpose = {
   commission: 0, merchantProceeds: 1, principalRefund: 2,
-  salePayment: 3, saleCredits: 4, returnedOffer: 5,
+  salePayment: 3, saleCredits: 4, returnedOffer: 5, activatedCredits: 6,
 } as const;
 
 export function paymentTag(source: TxInput, purpose: keyof typeof paymentPurpose): Data {
