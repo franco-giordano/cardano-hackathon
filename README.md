@@ -1,3 +1,16 @@
+<p align="center">
+  <a href="https://yapa-hackathon.vercel.app">
+    <img src=".github/readme/hero.png" width="880"
+      alt="Yapa: neighbourhood shops pre-sell credits, customers pay ahead and get more to spend. Two phone screens of the web app show the shop list and a bakery's campaign.">
+  </a>
+</p>
+
+<p align="center">
+  <a href="https://yapa-hackathon.vercel.app"><img alt="Open the demo on Preprod" src="https://img.shields.io/badge/Open_the_demo-Cardano_Preprod-d9381e?style=for-the-badge"></a>
+  <a href="spec/yapa.md"><img alt="Read the protocol specification" src="https://img.shields.io/badge/Read-the_protocol_spec-1b1f33?style=for-the-badge"></a>
+  <a href="frontend/README.md"><img alt="Read the web app guide" src="https://img.shields.io/badge/Read-the_web_app_guide-1b1f33?style=for-the-badge"></a>
+</p>
+
 # Yapa
 
 Yapa helps local shops fund a project by pre-selling credits customers can
@@ -12,6 +25,41 @@ The project was scaffolded with [cardano-init](https://github.com/input-output-h
 and uses [ContractsLibrary](https://github.com/input-output-hk/contracts-library)
 for campaign settings, the version registry, and linear vesting. See the
 [protocol specification](spec/yapa.md) and the [web app guide](frontend/README.md).
+
+## How a campaign runs
+
+```mermaid
+%%{init: {'theme': 'base', 'themeVariables': {'primaryColor': '#ffffff', 'primaryBorderColor': '#d9dce3', 'primaryTextColor': '#1b1f33', 'lineColor': '#8b90a0', 'edgeLabelBackground': '#f3f4f7'}}}%%
+flowchart LR
+  open([Shop opens a campaign]) --> buy[Customers buy credits]
+  buy --> escrow[(ADA in escrow)]
+  escrow -->|deadline passes| settle[Settle]
+  settle --> paid([Shop is paid, minus the fee])
+  settle --> vest[Credits vest day by day]
+  vest --> claim[Customer claims credits]
+  claim --> redeem([Redeem at the shop])
+  escrow -.->|platform cancels| refund([Customers are refunded])
+
+  classDef act fill:#d9381e,stroke:#d9381e,color:#ffffff
+  classDef tint fill:#fce9e3,stroke:#fce9e3,color:#8a200c
+  classDef ok fill:#dff3e8,stroke:#dff3e8,color:#0f7a4f
+  class buy,claim act
+  class escrow,vest tint
+  class paid,redeem,refund ok
+```
+
+1. **Open.** The shop asks for a campaign with a target, a deadline and the
+   extra it gives, for example 25 % more in credits. The platform approves it.
+2. **Buy.** Customers pay ADA into the campaign's escrow and get a receipt.
+3. **Settle.** After the deadline anyone can settle. The shop receives what
+   was raised, minus the platform fee, and the vesting schedule starts.
+4. **Claim.** Credits unlock a little every day. Customers activate their
+   receipt and claim what has vested to their wallet.
+5. **Redeem.** The customer signs a redemption and shows its QR code at the
+   shop, which confirms it with a second signature.
+
+If the platform cancels a campaign before it settles, every customer
+recovers their contribution and the receipt deposit.
 
 ## Team Penglins
 
@@ -44,6 +92,9 @@ Each campaign also has a logic script, which runs as a withdrawal, and a
 ContractsLibrary version registry that names the logic in force. All six
 share one campaign Settings instance and the Linear Vesting script.
 
+<details>
+<summary>Logic scripts and version registries of each campaign</summary>
+
 | Campaign | Logic script (withdrawal) | Logic script hash | Version registry address | Registry policy ID |
 | --- | --- | --- | --- | --- |
 | Café Lo de Marta | `stake_test17qum6kgrkuylj8l7z76pvxwzu27lhnkerrmee48v3t462cgey6470` | `39bd5903b709f91ffe17b41619c2e2bdfbced918f79cd4ec8aeba561` | [`addr_test1wq40265sfa8l5qkwhwnyg3fa4jnz7ve6xz0ftnrmxx7whtqrsmvgn`](https://preprod.cardanoscan.io/address/addr_test1wq40265sfa8l5qkwhwnyg3fa4jnz7ve6xz0ftnrmxx7whtqrsmvgn) | [`2af56a904f4ffa02cebba644453daca62f333a309e95cc7b31bcebac`](https://preprod.cardanoscan.io/tokenPolicy/2af56a904f4ffa02cebba644453daca62f333a309e95cc7b31bcebac) |
@@ -53,79 +104,160 @@ share one campaign Settings instance and the Linear Vesting script.
 | Panadería La Espiga | `stake_test17q3xxys7kcgmx226vrcl7dlapdl55tuaavtzdytd5kp25xcekrypl` | `2263121eb611b3295a60f1ff37fd0b7f4a2f9deb1626916da582aa1b` | [`addr_test1wz230hc873ffpdnu59cm29q89aueuqfd2z0cu8x2w8fl94qx3zlt8`](https://preprod.cardanoscan.io/address/addr_test1wz230hc873ffpdnu59cm29q89aueuqfd2z0cu8x2w8fl94qx3zlt8) | [`9517df07f45290b67ca171b514072f799e012d509f8e1cca71d3f2d4`](https://preprod.cardanoscan.io/tokenPolicy/9517df07f45290b67ca171b514072f799e012d509f8e1cca71d3f2d4) |
 | Pizzería La Nonna | `stake_test17rrh6wfprgeehys60e57cqwuhmrqvkxpjh0dq7hu22jffgsrjk7g3` | `c77d39211a339b921a7e69ec01dcbec60658c195ded07afc52a494a2` | [`addr_test1wpdja7lu0wq3tr7wn3ae5pzzg0tudndwjn2l97sqck2qc3supnld8`](https://preprod.cardanoscan.io/address/addr_test1wpdja7lu0wq3tr7wn3ae5pzzg0tudndwjn2l97sqck2qc3supnld8) | [`5b2efbfc7b81158fce9c7b9a044243d7c6cdae94d5f2fa00c5940c46`](https://preprod.cardanoscan.io/tokenPolicy/5b2efbfc7b81158fce9c7b9a044243d7c6cdae94d5f2fa00c5940c46) |
 
+</details>
+
+<details>
+<summary>Scripts shared by the six campaigns</summary>
+
 | Shared script | Address | Policy ID or script hash |
 | --- | --- | --- |
 | ContractsLibrary campaign Settings | [`addr_test1wrpaphvyqknyxewyc8hfvwsz2msxxq6uvrxk943x6dpkulg8tag94`](https://preprod.cardanoscan.io/address/addr_test1wrpaphvyqknyxewyc8hfvwsz2msxxq6uvrxk943x6dpkulg8tag94) | Policy ID [`c3d0dd8405a64365c4c1ee963a0256e063035c60cd62d626d3436e7d`](https://preprod.cardanoscan.io/tokenPolicy/c3d0dd8405a64365c4c1ee963a0256e063035c60cd62d626d3436e7d) |
 | ContractsLibrary Linear Vesting | [`addr_test1wq3dukum8kmu960hemu584wg5mnxwxf3zsege9nkya4ghvg0mmkaq`](https://preprod.cardanoscan.io/address/addr_test1wq3dukum8kmu960hemu584wg5mnxwxf3zsege9nkya4ghvg0mmkaq) | Script hash `22de5b9b3db7c2e9f7cef943d5c8a6e667193114328c9676276a8bb1` |
 
-### Run the frontend on Preprod
+</details>
 
-You need a Preprod provider key of your own and a Supabase project, which
-stores the catalogue, the photos and the transactions waiting for a second
-signature. The local Supabase stack runs on Docker.
+## Run it
 
-1. Build the contracts and the off-chain library.
+There are three ways to run Yapa. They differ in the chain the web app
+reads and in where its database lives.
+
+| Setup | Chain | Database | Use it to |
+| --- | --- | --- | --- |
+| [Preprod, local database](#preprod-with-a-local-database) | Cardano Preprod | Supabase on your machine | Run the demo yourself, with nothing shared |
+| [Preprod, hosted database](#preprod-with-the-hosted-database) | Cardano Preprod | The team's Supabase project | Develop against what the public demo serves |
+| [All local](#all-local-with-yaci-devkit) | Yaci DevKit devnet | Supabase on your machine | Develop without a public network or real waiting times |
+
+### Before any of them
+
+Do this once. The copies are git-ignored.
+
+```bash
+just build                                   # contracts and off-chain library
+cp .env.example .env                         # CARDANO_NETWORK=preprod
+cp frontend/.env.example frontend/.env.local # the web app's secrets, filled in below
+npm --prefix frontend ci
+```
+
+The two Preprod setups need a [Demeter](https://demeter.run) key for its
+Blockfrost-compatible Preprod API, in `DEMETER_API_KEY`. The two setups with
+a local database need Docker, which runs the local Supabase stack.
+
+### Preprod with a local database
+
+The web app reads the campaigns of the public demo from Cardano Preprod and
+keeps its catalogue, photos and pending transactions in a Supabase stack on
+your machine.
+
+1. Start Supabase. It prints an API URL and a secret key. The first start
+   downloads its images and takes a few minutes.
 
    ```bash
-   just build
+   cd frontend && npx supabase start
    ```
 
-2. Copy [`.env.example`](.env.example) to `.env` and set
-   `CARDANO_NETWORK=preprod`. Leave `INDEXER_URL` blank.
-
-3. Start Supabase and note the API URL and the secret key it prints. The
-   first start downloads its images and takes a few minutes.
+2. Fill in `frontend/.env.local`.
 
    ```bash
-   cd frontend
-   npm ci
-   npx supabase start
-   ```
-
-4. Create `frontend/.env.local` with the three values.
-
-   ```bash
-   DEMETER_API_KEY=your_preprod_key
    SUPABASE_URL=http://127.0.0.1:54321
    SUPABASE_SECRET_KEY=the_secret_key_supabase_printed
+   DEMETER_API_KEY=your_preprod_key
    ```
 
-   `DEMETER_API_KEY` is a [Demeter](https://demeter.run) key for its
-   Blockfrost-compatible Preprod API.
-
-5. From the repository root, import the deployment records into Supabase and
-   start the web app.
+3. From the repository root, import the committed deployment records into
+   your database and start the web app. The import writes no transactions.
 
    ```bash
    just -f frontend/Justfile seed-preprod
    just frontend
    ```
 
-Open <http://localhost:3000> and connect a Preprod wallet such as Lace. The
-import reads the committed records and writes no transactions. To deploy
-campaigns of your own instead, follow the
-[Preprod seed and import instructions](frontend/README.md#import-preprod-campaigns).
-The [storage guide](frontend/README.md#storage) covers the Supabase credentials and image migration.
-For an existing campaign, use the
-[registry upgrade commands](off-chain/README.md#upgrade-an-existing-campaign).
+Open <http://localhost:3000> and connect a Preprod wallet such as Lace.
+
+### Preprod with the hosted database
+
+The same chain, with the Supabase project behind the public demo. You see
+the catalogue, photos and campaign requests the demo serves, and what you
+write is written there too.
+
+1. Fill in `frontend/.env.local` with the hosted project's URL and secret
+   key. Ask the team for them.
+
+   ```bash
+   SUPABASE_URL=https://your-project.supabase.co
+   SUPABASE_SECRET_KEY=the_project_secret_key
+   DEMETER_API_KEY=your_preprod_key
+   ```
+
+2. Start the web app. There is nothing to import: the catalogue is already
+   in the project.
+
+   ```bash
+   just frontend
+   ```
+
+Schema changes reach the hosted project through migrations merged into
+`main`. See the [storage guide](frontend/README.md#storage).
+
+### All local with Yaci DevKit
+
+A throwaway chain and a local database. Campaigns close in minutes and the
+devnet's faucet funds the wallets, so no key is needed.
+
+1. Start the devnet in one terminal. It writes its connection into `.env`,
+   and while it runs the web app uses it and ignores `CARDANO_NETWORK`.
+
+   ```bash
+   just -f devnet/Justfile dev
+   ```
+
+2. In a second terminal, start Supabase and put its two values in
+   `frontend/.env.local`. Leave `DEMETER_API_KEY` blank.
+
+   ```bash
+   cd frontend && npx supabase start
+   ```
+
+3. From the repository root, open the sample campaigns on the devnet and
+   start the web app.
+
+   ```bash
+   just -f frontend/Justfile seed
+   just frontend
+   ```
+
+Open <http://localhost:3000> and connect **Yaci DevKit**. The
+[frontend guide](frontend/README.md#all-local-with-yaci-devkit) covers funding the wallet and what
+each sample campaign is for. To go back to Preprod, stop the devnet with
+`just -f devnet/Justfile clean`, which clears its connection from `.env`.
+
+### Beyond running it
+
+- Deploy campaigns of your own on Preprod with the
+  [seed and import instructions](frontend/README.md#import-preprod-campaigns).
+- Upgrade an existing campaign with the
+  [registry upgrade commands](off-chain/README.md#upgrade-an-existing-campaign).
+- Run single transactions from the terminal with the
+  [Yapa CLI](off-chain/README.md), which reads its wallets from
+  [`off-chain/.env.example`](off-chain/.env.example).
 
 ## Architecture
 
-```
-cardano-hackathon/
-├── Justfile                    # Task orchestration
-├── AGENTS.md                   # Guidance for AI coding agents (CLAUDE.md imports it)
-├── on-chain/                   # Aiken
-├── off-chain/                  # MeshJS (TypeScript)
-├── infra/                      # Cardano Node API (cardano-up)
-├── frontend/                   # Yapa web app (Next.js)
-├── devnet/                     # Yaci DevKit (TypeScript)
-├── blueprint/                  # CIP-57 Plutus blueprint (drop or build plutus.json here)
-├── spec/                       # Protocol specification (plain Markdown)
-└── README.md
-```
+| Directory | What it holds | Built with |
+| --- | --- | --- |
+| [`on-chain/`](on-chain/) | Validators and campaign logic | Aiken |
+| [`blueprint/`](blueprint/) | CIP-57 Plutus blueprint, written by the on-chain build | |
+| [`off-chain/`](off-chain/) | Transaction builders and the Yapa CLI | MeshJS, TypeScript |
+| [`frontend/`](frontend/) | The Yapa web app | Next.js |
+| [`devnet/`](devnet/) | Local throwaway chain | Yaci DevKit |
+| [`infra/`](infra/) | Cardano Node API | cardano-up |
+| [`spec/`](spec/) | Protocol specification, in plain Markdown | |
 
-## Quick Start
+The components do not import each other. The on-chain build writes
+`blueprint/plutus.json`, the off-chain library bundles it, and everything
+reads its chain connection from the root `.env`. [`AGENTS.md`](AGENTS.md) has
+the rules for AI coding agents (`CLAUDE.md` imports it).
+
+## Tasks
 
 ```bash
 just build    # Build the contracts and off-chain library
@@ -134,17 +266,11 @@ just clean    # Remove build artifacts
 just frontend # Serve the web app at http://localhost:3000
 ```
 
-`just frontend` needs a chain and a Supabase project to read from. See
-[Run the frontend on Preprod](#run-the-frontend-on-preprod), or the
-[frontend guide](frontend/README.md) for a local devnet.
-
 ## Development
 
-`build`, `test`, and `clean` run from the top level. Some components also expose a long-running `dev` — a watch mode, a local devnet, or a REPL. Not every component has one (it's optional), so check with `just -f <dir>/Justfile --list` and run it directly, e.g. `just -f <dir>/Justfile dev`.
+`build`, `test`, and `clean` run from the top level. Some components also expose a long-running `dev`: a watch mode, a local devnet, or a REPL. Not every component has one, so check with `just -f <dir>/Justfile --list` and run it directly, for example `just -f <dir>/Justfile dev`.
 
-When a component provisions a local devnet, its `dev` writes the connection details into `.env` and the off-chain component connects to it automatically; with no local devnet it falls back to Demeter's Blockfrost-compatible API (needs `DEMETER_API_KEY`). You never wire this by hand — it follows the presence of `INDEXER_URL` in `.env`.
-
-## On-chain: Aiken
+### On-chain: Aiken
 
 The `on-chain/` directory contains the smart contract logic written in Aiken.
 
@@ -153,7 +279,7 @@ just build-on-chain
 just test-on-chain
 ```
 
-## Off-chain: MeshJS
+### Off-chain: MeshJS
 
 The `off-chain/` directory contains the transaction building and submission logic written in TypeScript.
 
@@ -164,6 +290,19 @@ just test-off-chain
 
 For the Yapa campaign CLI and a local end-to-end run, see the [off-chain guide](off-chain/README.md).
 
+### Devnet: Yaci DevKit
+
+The `devnet/` directory runs a local throwaway chain via Yaci DevKit. `just test-integration` spins it up, runs an integration smoke test, and tears it down. `just -f devnet/Justfile dev` starts a persistent devnet that off-chain components connect to automatically (via `.env`).
+
+```bash
+just test-integration
+```
+
+### Infrastructure
+
+`infra/` uses Docker and `cardano-up` to run a Cardano node and expose its API
+for the configured network. See the [infrastructure guide](infra/README.md).
+
 ## Continuous integration
 
 [GitHub Actions](.github/workflows/ci.yml) runs two independent checks on pushes to `main` and pull requests.
@@ -172,26 +311,3 @@ For the Yapa campaign CLI and a local end-to-end run, see the [off-chain guide](
 - **Next.js** runs unit tests, lint, type checking and the production build from a checkout without a blueprint.
 
 Both checks run without Cardano credentials. Use `CARDANO_INIT_REQUIRE_DEVNET=1 just test-integration` for the live Yaci suite.
-
-## Devnet: Yaci DevKit
-
-The `devnet/` directory runs a local throwaway chain via Yaci DevKit. `just test-integration` spins it up, runs an integration smoke test, and tears it down; `just -f devnet/Justfile dev` starts a persistent devnet that off-chain components connect to automatically (via `.env`).
-
-```bash
-just test-integration
-```
-
-## Infrastructure
-
-`infra/` uses Docker and `cardano-up` to run a Cardano node and expose its API
-for the configured network. See the [infrastructure guide](infra/README.md).
-
-## Network
-
-For a fresh checkout, copy [`.env.example`](.env.example) to `.env`. Keep your
-existing `.env` if you already have one. The template defaults to **preview**:
-
-```bash
-CARDANO_NETWORK=preview
-```
-To target a different network, edit that one line to `preview`, `preprod`, or `mainnet` and re-run your component's `just` task. Public networks also require a [Demeter](https://demeter.run) API key for that network (`DEMETER_API_KEY`) — set it in `off-chain/.env.local` or export it in your shell.

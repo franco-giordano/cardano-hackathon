@@ -5,7 +5,11 @@ from Cardano. Next.js prepares transactions with the off-chain library, the
 CIP-30 wallet signs in the browser and the server submits the transaction to
 the configured indexer. The screens show ADA and credits.
 
-## Try it with Yaci DevKit
+## All local with Yaci DevKit
+
+This is one of the [three ways to run Yapa](../README.md#run-it), and the
+one with no public network involved.
+
 
 From the repository root, use one terminal to start the devnet.
 
@@ -89,11 +93,11 @@ QR code or link with the shop for the second signature. The link lasts until
 the transaction expires. The platform wallet can cancel a fundraising campaign from the campaign
 page. Buyers can request their refunds in **Mis créditos** after cancellation.
 
-## Use Preview or Preprod
+## Run it on Preprod
 
-With the local endpoints blank, set `CARDANO_NETWORK` and `DEMETER_API_KEY`
-as described in the [off-chain guide](../off-chain/README.md). Store the key in `frontend/.env.local` or in the server environment. Connect a funded wallet on the same
-network as the indexer.
+The [project README](../README.md#run-it) has the two Preprod setups: with a
+local database, and with the hosted one behind the public demo. Connect a
+funded wallet on Preprod.
 
 ## Approve campaign requests
 
