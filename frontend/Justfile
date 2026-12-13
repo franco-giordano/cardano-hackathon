@@ -34,6 +34,12 @@ test-storage-integration: _install
 dev: _install
     npm run dev
 
+# Serve the page against Cardano Preprod with a local database: starts the
+# local Supabase stack (Docker) if needed, imports the Preprod campaigns and
+# serves at http://localhost:3000. Needs DEMETER_API_KEY in .env.local.
+preprod: _install
+    @npm run --silent preprod
+
 # Open the campaigns of seed/campaigns.json on a running Yaci devnet. Run it
 # again after editing the file: campaigns already open are kept, and only what
 # the web shows about each shop is refreshed.

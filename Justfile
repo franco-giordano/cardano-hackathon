@@ -54,6 +54,15 @@ frontend:
     @echo '{{BOLD + CYAN}}▶ frontend · serving · Next.js{{NORMAL}}'
     @just -f frontend/Justfile dev
 
+# Serve the web app against Cardano Preprod with a database on this machine
+# (long-running, Ctrl-C to stop). One command: builds the contracts and the
+# off-chain library, starts the local Supabase stack, imports the Preprod
+# campaigns and serves at http://localhost:3000. Needs Docker and a
+# DEMETER_API_KEY in frontend/.env.local.
+preprod: build-on-chain
+    @echo '{{BOLD + CYAN}}▶ frontend · serving · Preprod with a local database{{NORMAL}}'
+    @just -f frontend/Justfile preprod
+
 # --- Aggregate tasks ---
 build: build-on-chain build-off-chain build-infra
     @echo '{{BOLD + GREEN}}✓ Build complete{{NORMAL}}'

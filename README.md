@@ -127,9 +127,41 @@ reads and in where its database lives.
 | [Preprod, hosted database](#preprod-with-the-hosted-database) | Cardano Preprod | The team's Supabase project | Develop against what the public demo serves |
 | [All local](#all-local-with-yaci-devkit) | Yaci DevKit devnet | Supabase on your machine | Develop without a public network or real waiting times |
 
-### Before any of them
+### Preprod with a local database
 
-Do this once. The copies are git-ignored.
+The web app reads the campaigns of the public demo from Cardano Preprod and
+keeps its catalogue, photos and pending transactions in a Supabase stack on
+your machine. It is one command, once your key is in place.
+
+1. Put your Demeter key for Preprod in `frontend/.env.local`.
+
+   ```bash
+   DEMETER_API_KEY=your_preprod_key
+   ```
+
+2. From the repository root:
+
+   ```bash
+   just preprod
+   ```
+
+`just preprod` builds the contracts and the off-chain library, starts the
+local Supabase stack if it is not running, imports the committed deployment
+records into it and serves the web app. The import writes no transactions.
+The first run downloads the Supabase images and takes a few minutes.
+
+It sets the network and the database for that run itself, so it needs
+neither the root `.env` nor the Supabase values, and a devnet connection
+left in `.env` does not get in the way.
+
+Open <http://localhost:3000> and connect a Preprod wallet such as Lace.
+Ctrl-C stops the web app. Supabase keeps running until you stop it with
+`npx supabase stop` in `frontend/`.
+
+### Before the other two
+
+The first setup is one command and prepares itself. For the hosted
+database and the all-local setup, do this once. The copies are git-ignored.
 
 ```bash
 just build                                   # contracts and off-chain library
@@ -141,37 +173,6 @@ npm --prefix frontend ci
 The two Preprod setups need a [Demeter](https://demeter.run) key for its
 Blockfrost-compatible Preprod API, in `DEMETER_API_KEY`. The two setups with
 a local database need Docker, which runs the local Supabase stack.
-
-### Preprod with a local database
-
-The web app reads the campaigns of the public demo from Cardano Preprod and
-keeps its catalogue, photos and pending transactions in a Supabase stack on
-your machine.
-
-1. Start Supabase. It prints an API URL and a secret key. The first start
-   downloads its images and takes a few minutes.
-
-   ```bash
-   cd frontend && npx supabase start
-   ```
-
-2. Fill in `frontend/.env.local`.
-
-   ```bash
-   SUPABASE_URL=http://127.0.0.1:54321
-   SUPABASE_SECRET_KEY=the_secret_key_supabase_printed
-   DEMETER_API_KEY=your_preprod_key
-   ```
-
-3. From the repository root, import the committed deployment records into
-   your database and start the web app. The import writes no transactions.
-
-   ```bash
-   just -f frontend/Justfile seed-preprod
-   just frontend
-   ```
-
-Open <http://localhost:3000> and connect a Preprod wallet such as Lace.
 
 ### Preprod with the hosted database
 
@@ -264,6 +265,7 @@ just build    # Build the contracts and off-chain library
 just test     # Run Aiken, MeshJS, Next.js and devnet tests
 just clean    # Remove build artifacts
 just frontend # Serve the web app at http://localhost:3000
+just preprod  # Serve it against Preprod with a local database, in one step
 ```
 
 ## Development

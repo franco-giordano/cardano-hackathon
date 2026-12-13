@@ -276,6 +276,7 @@ To measure indexer calls, start the server with `YAPA_MEASURE=1`.
 | Task | Result |
 | --- | --- |
 | `just frontend` | Builds the off-chain library and starts Next.js |
+| `just preprod` | Serves the web app against Preprod with a local database: starts Supabase, imports the Preprod campaigns and starts Next.js |
 | `just -f frontend/Justfile seed` | Opens Yaci demo campaigns and synchronizes the catalog |
 | `just -f frontend/Justfile test` | Runs TypeScript, ESLint, and offline storage tests |
 | `just -f frontend/Justfile test-storage-integration` | Tests a running local Supabase stack |
