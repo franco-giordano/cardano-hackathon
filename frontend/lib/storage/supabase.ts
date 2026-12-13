@@ -1,5 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { z } from "zod";
+import { campaignRequest, type CampaignRequest } from "../campaign-request";
 import { CAMPAIGN_IMAGES_BUCKET, storedPhoto, type StoredPhoto } from "../campaign-media";
 import { createClient } from "@supabase/supabase-js";
 import type { Database, Json, Tables, TablesInsert } from "./database.types";
@@ -126,6 +127,35 @@ export function supabase(url: string, secret: string, chain: string) {
         return result;
       },
     },
+    requests: {
+      async create(request: CampaignRequest) {
+        const { error } = await db.from("campaign_requests").upsert(
+          { chain, id: request.id, request }, { onConflict: "chain,id", ignoreDuplicates: true },
+        );
+        check(error);
+      },
+      async get(id: string) {
+        const { data, error } = await db.from("campaign_requests").select("request, draft_id")
+          .eq("chain", chain).eq("id", id).maybeSingle();
+        check(error);
+        return data && { request: campaignRequest.parse(data.request), draftId: data.draft_id };
+      },
+      async list(after: string) {
+        const { data, error } = await db.from("campaign_requests").select("request, draft_id, created_at")
+          .eq("chain", chain).gt("id", after).order("id").limit(100);
+        check(error);
+        return (data ?? []).map(row => ({
+          request: campaignRequest.parse(row.request), draftId: row.draft_id, createdAt: row.created_at,
+        }));
+      },
+      async approve(id: string, previous: string | null, draft: string) {
+        const update = db.from("campaign_requests").update({ draft_id: draft }).eq("chain", chain).eq("id", id);
+        const { data, error } = await (previous ? update.eq("draft_id", previous) :
+          update.is("draft_id", null)).select("id").maybeSingle();
+        check(error);
+        if (!data) throw new StorageConflict();
+      },
+    },
     drafts: {
       async create(draft) {
         if (draft.chain !== chain) throw new StorageConflict();
@@ -186,5 +216,5 @@ export function supabase(url: string, secret: string, chain: string) {
         return String(count ?? 0);
       },
     },
-  } satisfies AdelantoStorage & { media: unknown };
+  } satisfies AdelantoStorage & { media: unknown; requests: unknown };
 }

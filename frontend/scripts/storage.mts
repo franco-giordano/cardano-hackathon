@@ -1,3 +1,4 @@
+import { campaignRequests } from "./campaign-requests.mjs";
 import { createHash } from "node:crypto";
 import { existsSync } from "node:fs";
 import { readFile } from "node:fs/promises";
@@ -49,6 +50,10 @@ async function main() {
   const positional = args.filter(arg => arg !== "--dry-run");
   const report = (id: string, result: string) => console.log(JSON.stringify(id), result);
 
+  if (command === "requests" || command === "approve-request") {
+    return campaignRequests(connectionEnv(), [command, ...args]);
+  }
+
   if (command === "cleanup" && !args.length) {
     const env = connectionEnv();
     const provider = createProvider(env.provider);
@@ -95,7 +100,7 @@ async function main() {
       validate: async ({ deployment }) => Boolean(await new AdelantoCampaign({ provider, network }, deployment).readState()),
     });
   } else {
-    console.error("Usage: storage seed-preprod [--dry-run] | import-campaign ID [--dry-run] | seed-devnet | migrate-images CHAIN | cleanup");
+    console.error("Usage: storage seed-preprod [--dry-run] | import-campaign ID [--dry-run] | seed-devnet | migrate-images CHAIN | cleanup | requests | approve-request REQUEST_ID SETTINGS_JSON");
     process.exitCode = 1;
     return;
   }

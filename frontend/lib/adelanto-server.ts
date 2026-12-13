@@ -4,20 +4,20 @@ import { resolve } from "node:path";
 import { cacheLife, cacheTag, revalidateTag } from "next/cache";
 
 import {
-  AdelantoCampaign, type AdelantoConnection, type AdelantoDeployment, BPS, type BuiltTx, MeshWallet, TxBuilder,
+  AdelantoCampaign, type AdelantoConnection, type AdelantoDeployment, BPS, type BuiltTx, TxBuilder,
   chainTime, type CampaignState, type CampaignTerms, creditsFor, formatOutputRef, hasBundledBlueprint,
-  launchAdelantoSettings, linearVested, paymentFor, paymentKey, prepareAdelantoCampaign,
+  linearVested, paymentFor, paymentKey,
 } from "cardano-hackathon-off-chain";
 import {
-  type ChainProvider, loadConnectionEnv, resolveNetwork, topupOnDevnet, waitForTx,
-  walletFromMnemonic, type CardanoConnectionEnv,
+  type ChainProvider, checkSignature, loadConnectionEnv, resolveNetwork, type CardanoConnectionEnv,
 } from "cardano-hackathon-off-chain/node";
 
 import type {
   AdelantoNetwork, AdelantoOperation, AdelantoSignRequest, AdelantoSubmission, ChainCampaign, ChainReceipt,
   VestingSchedule,
 } from "./adelanto-live";
-import { FEE_BPS } from "./campaigns";
+import { z } from "zod";
+import { campaignRequest, type CampaignRequestStatus } from "./campaign-request";
 import { chainOf, storageFor, workspace } from "./storage";
 import { type Draft } from "./storage/types";
 import { sendDraft } from "./submission";
@@ -175,11 +175,6 @@ function keyOfAddress(address: string, network: AdelantoNetwork) {
 function vestingOf(terms: CampaignTerms, settledAt: number | null): VestingSchedule {
   const start = (settledAt ?? terms.deadline) + terms.vestingDelayMs;
   return { start, end: start + terms.vestingDurationMs };
-}
-
-/** The terms that vest the credits during `weeks` weeks, starting at the settlement. */
-function vestingTerms(weeks: number) {
-  return { vestingDurationMs: weeks * 7 * 86_400_000, vestingDelayMs: 0 };
 }
 
 /** Outstanding receipts, shared by the wallet views of this campaign. */
@@ -359,7 +354,7 @@ function field(body: RequestBody, key: string, pattern?: RegExp) {
   return value;
 }
 
-function signRequest(connection: Connection, draft: Draft, built: BuiltTx): AdelantoSignRequest {
+function signRequest(connection: Pick<Connection, "publicNetwork">, draft: Draft, built: BuiltTx): AdelantoSignRequest {
   return {
     id: draft.id, cbor: built.partialTx, network: connection.publicNetwork, operation: draft.operation,
     shop: draft.merchant, amount: draft.amount,
@@ -391,66 +386,81 @@ export async function readRedemption(id: string) {
   return signRequest(connection, draft, await connection.builder.restore(draft.tx));
 }
 
-async function prepareOpening(
-  connection: Connection, body: RequestBody, address: string, payer: Parameters<AdelantoCampaign["open"]>[0],
-) {
-  if (!connection.publicNetwork.localWallet) {
-    throw new AdelantoError("En esta red la plataforma debe aprobar y publicar la campaña antes de que aparezca en la web.");
-  }
-  const shop = field(body, "shop").trim();
-  const neighborhood = field(body, "neighborhood").trim();
-  const purpose = field(body, "purpose").trim();
-  if (![shop, neighborhood, purpose].every(Boolean) || shop.length > 80 || neighborhood.length > 80 || purpose.length > 300) {
-    throw new AdelantoError("Revisá el nombre, el barrio y la descripción.");
-  }
-  const target = BigInt(field(body, "amount", /^[1-9]\d{0,14}$/));
-  const bonusBps = BigInt(field(body, "bonus", /^(?:0|[1-9]\d{0,3})$/));
-  const days = Number(field(body, "days", /^(?:[1-9]|[1-8]\d|90)$/));
-  const weeks = Number(field(body, "weeks", /^(?:[1-9]|[1-4]\d|5[0-2])$/));
-  if (bonusBps > 5000n) throw new AdelantoError("El extra máximo del devnet es 50 %.");
-  if (!hasBundledBlueprint()) throw new AdelantoError("Primero compilá los contratos de Adelanto.", 503);
+const requestProof = z.object({
+  expires: z.number().int(),
+  proof: z.object({
+    key: z.string().regex(/^(?:[a-f0-9]{2}){1,4096}$/i),
+    signature: z.string().regex(/^(?:[a-f0-9]{2}){1,4096}$/i),
+  }),
+});
+const requestLifetime = 300_000;
 
-  const platform = await walletFromMnemonic(connection.provider, 0, MeshWallet.brew() as string[]);
-  const treasury = await platform.getChangeAddress();
-  await topupOnDevnet(connection.provider, treasury, "10");
-  await topupOnDevnet(connection.provider, treasury, "50");
-  const settings = await launchAdelantoSettings(connection, platform, {
-    treasury, feeBps: FEE_BPS, maxBonusBps: 5000n, paused: false,
-  }, 60_000);
-  await settings.built.sign();
-  await settings.built.submit();
-  await waitForTx(connection.provider, settings.built.txHash, undefined, 45_000);
-  const { built: registration, campaign } = await prepareAdelantoCampaign(connection, settings.deployment, platform, payer, 60_000);
-  await registration.sign();
-  await registration.submit();
-  await waitForTx(connection.provider, registration.txHash, undefined, 45_000);
-  const opening = await campaign.open(payer, {
-    payout: address,
-    target, bonusBps, cap: null, deadline: await chainTime(connection.provider) + days * 86_400_000,
-    ...vestingTerms(weeks), reserve: 3_000_000n,
-  });
-  await opening.sign({ signers: platform });
-  return { opening, publication: { deployment: campaign.deployment, presentation: {
-    shop, neighborhood, purpose, photo: null, photoAlt: "",
-  } } };
+async function requestNetwork() {
+  const env = loadEnv();
+  const network = env.provider.kind === "yaci" ? (await readClock()).network : env.network;
+  return { network, publicNetwork: networkOf(env), chain: chainOf(network) };
+}
+
+export async function requestOpening(body: RequestBody, origin: string) {
+  const parsed = campaignRequest.safeParse(body);
+  if (!parsed.success) throw new AdelantoError("Revisá los datos de la campaña.");
+  const request = parsed.data;
+  const { chain, publicNetwork } = await requestNetwork();
+  keyOfAddress(request.address, publicNetwork);
+  const message = (expires: number) => "Adelanto · Solicitar campaña\n" +
+    JSON.stringify({ origin, chain, expires, ...request });
+  if (body.proof === undefined) {
+    const expires = Date.now() + requestLifetime;
+    return { expires, message: message(expires) };
+  }
+  const signed = requestProof.safeParse(body);
+  if (!signed.success) throw new AdelantoError("La firma de la billetera no es válida.", 403);
+  const { expires, proof } = signed.data;
+  if (expires <= Date.now() || expires > Date.now() + requestLifetime ||
+      !await checkSignature(message(expires), proof, request.address).catch(() => false)) {
+    throw new AdelantoError("La firma venció o no corresponde a la billetera.", 403);
+  }
+  const { requests } = storageFor(chain);
+  await requests.create(request);
+  return { id: request.id };
+}
+
+export async function openingRequestStatus(id: string): Promise<CampaignRequestStatus> {
+  if (!draftId.test(id)) throw new AdelantoError("Solicitud inválida.", 404);
+  const { chain, network, publicNetwork } = await requestNetwork();
+  const storage = storageFor(chain);
+  const saved = await storage.requests.get(id);
+  if (!saved) throw new AdelantoError("No se encontró la solicitud en esta red.", 404);
+  const { request: { shop }, draftId: approval } = saved;
+  if (!approval) return { shop, status: "pending" };
+  const draft = await storage.drafts.get(approval);
+  if (!draft) {
+    const record = await storage.campaigns.get(id);
+    if (record && await campaignForReading({ network, id, deployment: record.deployment, revision: "request" }).readState()) {
+      return { shop, status: "published" };
+    }
+    return { shop, status: "expired" };
+  }
+  const hash = draft.tx.txHash;
+  if (draft.stage === "submitted" || draft.stage === "submitting") {
+    const { status } = await txStatus(hash);
+    if (status === "included") return { shop, status: "published", hash };
+    if (status === "failed") return { shop, status: "failed", hash };
+    return { shop, status: draft.stage, hash, draft: draft.id };
+  }
+  const connection = await connect();
+  if (connection.now >= draft.expires) return { shop, status: "expired" };
+  return { shop, status: "approved", signing: signRequest({ publicNetwork }, draft, await connection.builder.restore(draft.tx)) };
 }
 
 export async function prepare(body: RequestBody): Promise<AdelantoSignRequest> {
   const connection = await connect();
   const address = field(body, "address");
   const key = keyOfAddress(address, connection.publicNetwork);
-  const op = field(body, "operation", /^(open|contribute|settle|cancel|activate|refund|claim|redeem)$/) as AdelantoOperation | "open";
+  const op = field(body, "operation", /^(contribute|settle|cancel|activate|refund|claim|redeem)$/) as AdelantoOperation;
   const utxos = await connection.provider.fetchAddressUTxOs(address);
   if (!utxos.length) throw new AdelantoError(`Tu billetera no tiene fondos en ${connection.publicNetwork.name}.`);
   const payer = { getChangeAddress: async () => address, getUtxos: async () => utxos };
-  if (op === "open") {
-    const { opening, publication } = await prepareOpening(connection, body, address, payer);
-    return saveDraft(connection, {
-      id: randomUUID(), chain: connection.chain, expires: opening.validity?.until ?? connection.now + 180_000,
-      campaign: campaignSlug(publication.presentation.shop), operation: op, merchant: publication.presentation.shop,
-      stage: "payer", tx: opening.toJSON(), publication,
-    }, opening);
-  }
   const id = field(body, "id", campaignId);
   const record = await openCampaign(connection, id);
   if (!record) throw new AdelantoError("No se encontró la campaña.", 404);
@@ -491,13 +501,6 @@ export async function prepare(body: RequestBody): Promise<AdelantoSignRequest> {
     chain: connection.chain, id: randomUUID(), expires: built.validity?.until ?? connection.now + 180_000,
     campaign: id, operation: op, merchant: presentation.shop, amount, stage: "payer", tx: built.toJSON(),
   }, built);
-}
-
-function campaignSlug(shop: string) {
-  const name = shop.normalize("NFD").toLowerCase().replace(/[̀-ͯ]/g, "")
-    .replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "").slice(0, 55);
-  // The fallback is part of the campaign's URL, which the web keeps in Spanish.
-  return `${name || "campana"}-${randomUUID().slice(0, 8)}`;
 }
 
 export async function submit(body: RequestBody): Promise<AdelantoSubmission> {

@@ -1,6 +1,6 @@
 begin;
 create extension if not exists pgtap with schema extensions;
-select plan(15);
+select plan(18);
 
 select ok(not has_table_privilege('anon', 'public.campaigns', 'SELECT'), 'anon cannot read campaigns');
 select ok(not has_table_privilege('authenticated', 'public.transaction_drafts', 'SELECT'), 'authenticated cannot read drafts');
@@ -29,6 +29,10 @@ select throws_ok($$insert into public.transaction_submissions (chain, tx_hash, c
 values ('preprod', repeat('a', 64), 'cafe', gen_random_uuid(), 'invalid')$$, '23514', null, 'invalid submission status is rejected');
 select throws_ok($$insert into public.transaction_submissions (chain, tx_hash, campaign_id, draft_id, status)
 values ('preprod', repeat('a', 64), 'cafe', gen_random_uuid(), 'included')$$, '23514', null, 'inclusion requires a confirmation time');
+
+select ok(not has_table_privilege('anon', 'public.campaign_requests', 'SELECT'), 'anon cannot read pending requests');
+select ok(not has_column_privilege('service_role', 'public.campaign_requests', 'request', 'UPDATE'), 'signed request terms are immutable');
+select ok(has_column_privilege('service_role', 'public.campaign_requests', 'draft_id', 'UPDATE'), 'the platform can attach an approval');
 
 select * from finish();
 rollback;

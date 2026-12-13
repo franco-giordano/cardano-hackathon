@@ -79,8 +79,7 @@ export function useTransaction(refresh?: () => void) {
 
   /** Resolves to true once the transaction is in a block, so a caller can chain the next one. */
   async function run(
-    prepare: (connection: Connection) => Promise<AdelantoSignRequest>,
-    onPublished?: (id: string, connection: Connection) => Promise<void>,
+    action: ((connection: Connection) => Promise<AdelantoSignRequest>) | string,
   ): Promise<boolean> {
     if (inFlight.current) return false;
     if (state.step !== "connected") {
@@ -94,11 +93,12 @@ export function useTransaction(refresh?: () => void) {
     setRedemption(undefined);
     setNotice("Preparando la transacción…");
     try {
-      const signRequest = await prepare(state.connection);
-      setNotice("Confirmá la firma en tu billetera…");
-      const submission = await sign(signRequest, state.connection);
+      const signRequest = typeof action === "function" ? await action(state.connection) : undefined;
+      if (signRequest) setNotice("Confirmá la firma en tu billetera…");
+      const submission = signRequest ? await sign(signRequest, state.connection) :
+        await adelantoApi<AdelantoSubmission>("", { draft: action });
       if (submission.status === "awaiting-merchant") {
-        setRedemption(signRequest.id);
+        setRedemption(signRequest?.id);
         setNotice("Firmaste el canje. Compartí el enlace con el comercio para que lo confirme.");
         return false;
       }
@@ -108,7 +108,6 @@ export function useTransaction(refresh?: () => void) {
       setNotice(included ? "Confirmada en Cardano." : "Enviada a Cardano. La confirmación sigue pendiente.");
       if (included) {
         setPublished(submission.campaign);
-        if (submission.campaign) await onPublished?.(submission.campaign, state.connection);
       }
       refresh?.();
       return included;
@@ -127,8 +126,7 @@ export function useTransaction(refresh?: () => void) {
     notice, hash, redemption, published, busy,
     start: (id: string, operation: AdelantoOperation, extra: { amount?: string; vesting?: string; receipt?: string } = {}) =>
       run(({ address }) => adelantoApi("", { id, operation, address, ...extra })),
-    publish: (fields: Record<string, string>, onPublished?: (id: string, connection: Connection) => Promise<void>) =>
-      run(({ address }) => adelantoApi("", { ...fields, operation: "open", address }), onPublished),
+    resume: (id: string) => run(id),
     accept: (signRequest: AdelantoSignRequest) => run(async () => signRequest),
   };
 }

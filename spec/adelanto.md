@@ -24,6 +24,13 @@ holders may receive the credits by transfer or marketplace sale.
 
 ## Campaign lifecycle
 
+From the web, the merchant signs a request with the proposed terms and keeps
+a link to its status. The request stays off chain and outside the public
+catalog. After review, the platform uses the CLI to prepare and sign the
+opening, setting the deadline from the requested fundraising duration.
+The merchant signs the same transaction from the status page. The campaign
+appears in the catalog once the opening is confirmed on chain.
+
 | Operation | Conditions and result |
 | --- | --- |
 | Open | Approved by the merchant and platform while unpaused, before the deadline. The campaign enters Fundraising. |

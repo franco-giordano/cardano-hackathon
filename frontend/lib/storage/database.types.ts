@@ -5,7 +5,21 @@ export type Database = {
 
   "public": {
           Tables: {
-            "campaigns": {
+            "campaign_requests": {
+                  Row: {
+                    "chain": string,"created_at": string,"draft_id": string | null,"id": string,"request": NonNullable<Json>
+                  }
+                  ComputedFields: never
+                  Insert: {
+                    "chain": string,"created_at"?: string,"draft_id"?: string | null,"id": string,"request": NonNullable<Json>
+                  }
+                  Update: {
+                    "chain"?: string,"created_at"?: string,"draft_id"?: string | null,"id"?: string,"request"?: NonNullable<Json>
+                  }
+                  Relationships: [
+
+                  ]
+                },"campaigns": {
                   Row: {
                     "chain": string,"created_at": string,"deployment": NonNullable<Json>,"gallery": NonNullable<Json>,"gallery_revision": string | null,"id": string,"neighborhood": string,"photo": string | null,"photo_alt": string,"purpose": string,"shop": string,"updated_at": string
                   }

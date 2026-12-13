@@ -1,3 +1,5 @@
+import { Suspense } from "react";
+import { OpeningStatus } from "@/components/campaign-request-status";
 import type { Metadata } from "next";
 
 import { Header, Page } from "@/components/header";
@@ -6,11 +8,17 @@ import { TITLE_STYLE } from "@/lib/styles";
 
 export const metadata: Metadata = { title: "Crear campaña" };
 
-export default function CreateCampaign() {
+async function CampaignContent({ searchParams }: { searchParams: Promise<{ solicitud?: string }> }) {
+  const { solicitud } = await searchParams;
+  return typeof solicitud === "string" && solicitud ?
+    <OpeningStatus key={solicitud} id={solicitud} /> : <CampaignForm checks={[]} />;
+}
+
+export default function CreateCampaign({ searchParams }: { searchParams: Promise<{ solicitud?: string }> }) {
   return (
     <>
       <Header />
-      <Page>
+      <Page width="wide">
         <section className="flex flex-col gap-space-sm">
           <h1 className={TITLE_STYLE}>
             Creá tu campaña
@@ -19,7 +27,9 @@ export default function CreateCampaign() {
             Tus clientes te adelantan la plata y vos les das un extra en consumo.
           </p>
         </section>
-        <CampaignForm checks={[]} />
+        <Suspense fallback={<p>Cargando…</p>}>
+          <CampaignContent searchParams={searchParams} />
+        </Suspense>
       </Page>
     </>
   );

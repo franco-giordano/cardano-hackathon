@@ -1,5 +1,5 @@
 import {
-  AdelantoError, catalog, prepare, publicNetwork, readRedemption, submit, txStatus,
+  AdelantoError, catalog, prepare, publicNetwork, readRedemption, submit, txStatus, openingRequestStatus, requestOpening,
 } from "@/lib/adelanto-server";
 import { StorageConflict, StorageUnavailable } from "@/lib/storage/types";
 import { indexerCallCount, measuring } from "@/lib/indexer";
@@ -41,6 +41,8 @@ export async function GET(request: Request) {
   const params = new URL(request.url).searchParams;
   return respond(`GET ?${params}`, () => {
     if (params.has("config")) return publicNetwork();
+    const opening = params.get("opening");
+    if (opening) return openingRequestStatus(opening);
     const hash = params.get("tx");
     if (hash) return txStatus(hash);
     const draft = params.get("draft");
@@ -55,6 +57,7 @@ export async function POST(request: Request) {
     if (raw.length > 40_000) throw new AdelantoError("La solicitud supera el tamaño permitido.", 413);
     const body = JSON.parse(raw);
     if (!body || typeof body !== "object" || Array.isArray(body)) throw new AdelantoError("Solicitud inválida.");
+    if (body.operation === "request-opening") return requestOpening(body, new URL(request.url).origin);
     return body.draft === undefined ? prepare(body) : submit(body);
   });
 }

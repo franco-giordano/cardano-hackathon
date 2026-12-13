@@ -311,7 +311,8 @@ export class AdelantoCampaign {
     return funds.flat().reduce((sum, utxo) => sum + lovelace(utxo, this.creditUnit), 0n);
   }
 
-  async open(merchantWallet: TxWallet, terms: OpeningTerms): Promise<BuiltTx> {
+  async open(merchantWallet: TxWallet, terms: OpeningTerms, signingWindowMs = validityMs): Promise<BuiltTx> {
+    if (!Number.isSafeInteger(signingWindowMs) || signingWindowMs <= 0) throw new Error("Invalid opening signing window");
     const [settingsUtxo, now, payer] = await Promise.all([
       settingsOutput(this.provider, this.settings), this.now(), this.builder.readPayer(merchantWallet),
     ]);
@@ -337,7 +338,7 @@ export class AdelantoCampaign {
       guard.pubKey({ keyHash: merchant }),
       guard.pubKey({ keyHash: settings.platform }),
       referenceInput({ utxo: settingsUtxo }),
-      validity({ from: now, until: Math.min(terms.deadline, now + validityMs) }),
+      validity({ from: now, until: Math.min(terms.deadline, now + signingWindowMs) }),
       this.mint(mConStr0([]), { [stateToken]: 1n }),
       this.stateOutput(state),
     ]);
