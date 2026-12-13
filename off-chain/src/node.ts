@@ -74,13 +74,26 @@ export function loadConnectionEnv(envFiles = ["../.env", ".env.local", ".env"]):
   };
 }
 
+// This endpoint uses zero-based pages on the local indexer.
+class LocalProvider extends YaciProvider {
+  override async fetchAssetAddresses(unit: string) {
+    const holders: { address: string; quantity: string }[] = [];
+    const count = 100;
+    for (let page = 0; ; page++) {
+      const rows: typeof holders = await this.get(`assets/${unit}/addresses?page=${page}&count=${count}`);
+      holders.push(...rows);
+      if (rows.length < count) return holders;
+    }
+  }
+}
+
 /** Construct the chain provider described by the resolved environment. */
 export function createProvider(config: ProviderConfig): ChainProvider {
   if (config.kind === "yaci") {
     // Two-arg form wires up the faucet/topup admin API when available.
     return config.adminUrl
-      ? new YaciProvider(config.url, config.adminUrl)
-      : new YaciProvider(config.url);
+      ? new LocalProvider(config.url, config.adminUrl)
+      : new LocalProvider(config.url);
   }
   // A URL (not a project id) selects Mesh's custom-endpoint mode.
   return new BlockfrostProvider(config.url);

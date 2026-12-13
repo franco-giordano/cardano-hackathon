@@ -64,6 +64,16 @@ function remember(id: string | null) {
 // subscribe to; the store only serves to read it after hydration.
 const noSubscription = () => () => {};
 
+export async function walletAddresses(wallet: BrowserWallet) {
+  const [address, used, utxos] = await Promise.all([
+    wallet.getChangeAddress(),
+    wallet.getUsedAddresses(),
+    wallet.getUtxos(),
+  ]);
+  const fundingAddresses = [...new Set(utxos.map(({ output }) => output.address))];
+  return { address, addresses: [...new Set([...used, ...fundingAddresses])], fundingAddresses };
+}
+
 /** Opens the wallet and reads what the page shows about it. */
 async function openWallet(chosen: Wallet): Promise<Connection> {
   const { BrowserWallet } = await loadMesh();

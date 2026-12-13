@@ -69,6 +69,7 @@ pub type SpendAction {
   WithdrawOffer
   RefundReceipt
   ActivateReceipt { campaign_ref: OutputReference }
+  RedeemWallet { holders: List<VerificationKeyHash>, amount: Int }
 }
 
 pub type PaymentPurpose {

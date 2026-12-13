@@ -18,9 +18,11 @@ reputation changes apply to future approvals.
 
 An original buyer contributes ADA and receives a nontransferable receipt
 containing the buyer's key hash and contribution principal.
-The buyer signs to claim vested credits. Upon claiming, they receive
-transferable credit tokens that only the issuing merchant can redeem. Other
-holders may receive the credits by transfer or marketplace sale.
+The key recorded on the receipt authorizes activation and later claims. The
+wallet may use a different key it controls for fees and change. Upon claiming,
+the buyer receives transferable credit tokens that only the issuing merchant
+can redeem. Other holders may receive the credits by transfer or marketplace
+sale.
 
 ## Campaign lifecycle
 
@@ -41,7 +43,7 @@ appears in the catalog once the opening is confirmed on chain.
 | Refund receipt | Anyone may process one outstanding receipt per campaign in a transaction spending the Cancelled state. It burns the receipt token, pays its original buyer the full principal and receipt deposit, and subtracts that principal and one receipt from the continuing state. The platform collects no fee and the buyer need not sign. |
 | Claim vested credits | The original buyer signs to withdraw up to the vested, unclaimed balance. The vesting contract keeps the unvested balance locked. After vesting ends, the buyer can withdraw the whole remainder at any time. |
 | Transfer or resell | The holder can transfer issued credits or list them. A sale pays the seller and delivers the listed credits to the buyer in one transaction. |
-| Redeem | The holder and issuing merchant authorize redemption. The redeemed tokens are burned, and the merchant provides goods or services off chain. |
+| Redeem | The issuing merchant and every holder key used for the redemption authorize it. The redeemed tokens are burned, and the merchant provides goods or services off chain. |
 
 Settlement and cancellation consume the same state. Once paid, the merchant
 can no longer be subject to this campaign's cancellation or refund. The
@@ -84,10 +86,18 @@ unrefunded receipts. The state count tracks receipts during fundraising and
 after cancellation. Settlement resets the count as the outstanding receipts
 can be activated independently using the same state reference.
 
+The approved reserve is a floor. Every campaign state output holds at
+least the reserve plus escrow. A state transition preserves the full
+non-escrow balance of the previous state output and can add ADA to meet the
+ledger minimum. A receipt deposit can also exceed the approved reserve.
+Refunds and activation account for the actual ADA held in the receipt.
+
 The deadline bounds contribution and settlement validity. Settlement uses
 a finite validity window of up to five minutes and records its lower bound.
 A claim uses its own finite lower bound to compute the vested balance. Fees,
 collateral and minimum-ADA top-ups are funded separately from principal.
+Before signing a settlement, the web app shows the network fee and the
+additional ADA needed across the state and payout outputs.
 
 ## ContractsLibrary composition and upgrades
 
@@ -107,7 +117,9 @@ Use a separate ContractsLibrary Settings registry per campaign. Its
 `current` value is a map with exactly one entry, from the stable campaign
 script hash to the active logic's script hash. Deploy it with upgrade
 authorization and a positive apply delay. Register each logic version's
-reward credential before activating it. Configure the registry using
+reward credential before activating it. The CLI checks the latest registration
+certificate and can propose a previously registered logic without registering
+it again. Configure the registry using
 ContractsLibrary Settings propose/apply. Upgrading repoints the registry
 after the delay, preserving the campaign address and all existing token
 identities. A replacement must understand outstanding state, receipts and
@@ -172,8 +184,9 @@ estimates counted from the deadline, the earliest moment the campaign can be
 settled. Afterwards the exact dates come from the recorded settlement time
 and are written into a vesting output if activation leaves unvested credits.
 
-The web app shows outstanding receipts alongside vesting outputs for the
-connected wallet. Vesting outputs hold the pending balance. The web app recovers the
+The web app finds outstanding receipts and vesting outputs across the payment
+keys controlled by the connected wallet. The wallet's current change address
+can differ from the key that owns a receipt or vesting output. Vesting outputs hold the pending balance. The web app recovers the
 original contribution with `ceil(credits × 10,000 / (10,000 + bonus_bps))`.
 The result is exact because the bonus is never negative. Once the buyer has
 received the full balance, the contribution drops out of the pending balance.

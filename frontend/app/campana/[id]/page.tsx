@@ -27,6 +27,7 @@ function Content({ campaign, own, ownError, refresh }: {
   const vestingLength = scheduleLength(campaign.vesting);
   const closed = campaign.now >= campaign.deadline;
   const settlement = useTransaction(refresh);
+  const settlementCost = settlement.settlementReview?.settlementCost;
   const [confirmCancel, setConfirmCancel] = useState(false);
 
   // One column on a phone, in this order: the shop, the progress, the voucher,
@@ -65,6 +66,7 @@ function Content({ campaign, own, ownError, refresh }: {
               : "Tus créditos se habilitan el día en que se liquida la campaña."}
             {" "}Los retirás a tu billetera desde Mis créditos, cuando quieras.</p>
           <p>Si la plataforma cancela la campaña antes de liquidarla, recuperás tu aporte y el depósito del recibo.</p>
+          <p>Después de liquidar, el comercio se encarga de cumplir los canjes. La plataforma puede actualizar las reglas del contrato después de un plazo de espera.</p>
         </section>
       </div>
 
@@ -89,12 +91,22 @@ function Content({ campaign, own, ownError, refresh }: {
         {campaign.status === "fundraising" && !campaign.canContribute && (
           <section className="flex flex-col gap-space-sm">
             <p>{closed ? "La campaña cerró. Ya se puede liquidar." : "La campaña alcanzó el monto máximo de recaudación."}</p>
-            {closed && (
+            {closed && (settlementCost ? (
+              <div className="flex flex-col gap-space-sm" aria-live="polite">
+                <p>Comisión de red {formatAda(settlementCost.fee)}. ADA adicional para las salidas {formatAda(settlementCost.topUp)}.</p>
+                <p>Total a cubrir {formatAda(BigInt(settlementCost.fee) + BigInt(settlementCost.topUp))}.</p>
+                <button type="button" className={BUTTON_STYLE.primary} disabled={settlement.busy}
+                  onClick={settlement.confirmSettlement}>Firmar liquidación</button>
+                <button type="button" className={BUTTON_STYLE.secondary} onClick={settlement.dismissSettlementReview}>
+                  Volver
+                </button>
+              </div>
+            ) : (
               <button type="button" className={BUTTON_STYLE.primary} disabled={settlement.busy}
                 onClick={() => settlement.start(campaign.id, "settle")}>
-                Liquidar campaña
+                Revisar costo de liquidación
               </button>
-            )}
+            ))}
           </section>
         )}
         {campaign.status === "cancelled" && !!own?.receipts.length && (

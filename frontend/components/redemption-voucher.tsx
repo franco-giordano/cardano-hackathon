@@ -36,6 +36,7 @@ export function RedemptionVoucher({ campaignId, credits }: { campaignId: string;
         onChange={(event) => setAmountText(event.target.value)}
         className="min-h-[48px] border border-primary-container bg-surface px-space-md font-headline-md text-primary"
       />
+      <p className="text-body-sm">Usá una coma para los decimales. Vas a canjear {formatCredits(amount)} créditos.</p>
       <button type="button" className={BUTTON_STYLE.primary} disabled={!valid || tx.busy}
         onClick={() => tx.start(campaignId, "redeem", { amount: amount.toString() })}>
         Firmar canje

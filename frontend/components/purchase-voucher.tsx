@@ -55,6 +55,7 @@ export function PurchaseVoucher({ campaign, refresh }: { campaign: ChainCampaign
             className="min-h-[48px] w-full border border-primary-container bg-surface pr-space-md pl-20 font-headline-md text-headline-md text-primary tabular-nums"
           />
         </div>
+        <p className="text-body-sm">Usá una coma para los decimales. Vas a aportar {formatAda(principal)}.</p>
         <div className="grid grid-cols-3 gap-space-sm pt-space-xs">
           {QUICK_AMOUNTS.map((quick) => (
             <button
@@ -99,7 +100,7 @@ export function PurchaseVoucher({ campaign, refresh }: { campaign: ChainCampaign
         <p className="font-body-sm text-body-sm tabular-nums">{describePace(credits, campaign.vesting, 2)}</p>
         <p className="font-body-sm text-body-sm">{ESTIMATED_DATES_NOTE}</p>
         <p className="font-body-sm text-body-sm">
-          La compra incluye {formatAda(campaign.receiptDeposit)} de depósito por el recibo, más la comisión de red.
+          La compra incluye un depósito de al menos {formatAda(campaign.receiptDeposit)} por el recibo, más la comisión de red.
           Recuperás el depósito al retirar todos tus créditos o si la plataforma cancela la campaña.
         </p>
       </div>

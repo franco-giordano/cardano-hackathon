@@ -199,6 +199,7 @@ export const spendAction = {
   withdrawOffer: mConStr(6, []),
   refundReceipt: mConStr(7, []),
   activateReceipt: (campaign: TxInput) => mConStr(8, [outputRefToData(campaign)]),
+  redeemWallet: (holders: string[], amount: bigint) => mConStr(9, [holders, amount]),
 };
 
 export const paymentPurpose = {

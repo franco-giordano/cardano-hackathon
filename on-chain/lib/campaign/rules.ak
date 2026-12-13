@@ -1,15 +1,16 @@
 use aiken/collection/dict
 use aiken/collection/list
 use aiken/collection/pairs
+use aiken/crypto.{VerificationKeyHash}
 use aiken/interval.{Finite, is_entirely_before}
 use campaign/marketplace
 use campaign/state
 use campaign/types.{
   ActivateReceipt, BuyOffer, CampaignDatum, CampaignOutput, Cancel, Cancelled,
   Commission, Contribute, Contribution, Create, Fundraising, MerchantProceeds,
-  MintAction, Offer, PrincipalRefund, Receipt, Redeem, RefundReceipt, Settle,
-  Settled, SpendAction, State, UpdateSupply, UseReceipt, WithdrawOffer,
-  basis_points, credit_token, receipt_token, state_token,
+  MintAction, Offer, PrincipalRefund, Receipt, Redeem, RedeemWallet,
+  RefundReceipt, Settle, Settled, SpendAction, State, UpdateSupply, UseReceipt,
+  WithdrawOffer, basis_points, credit_token, receipt_token, state_token,
 }
 use campaign/vesting
 use cardano/address.{Script, VerificationKey, from_verification_key}
@@ -62,7 +63,13 @@ pub fn validate_mint(
         terms.treasury == params.treasury,
         datum.status == Fundraising,
         datum.raised == 0 && datum.escrow == 0 && datum.receipts == 0,
-        state.check_transition(tx, policy, datum, [Pair(state_token, 1)]),
+        state.check_transition(
+          tx,
+          policy,
+          datum,
+          terms.reserve,
+          [Pair(state_token, 1)],
+        ),
       }
     }
     UpdateSupply ->
@@ -175,6 +182,7 @@ fn spend_state(
 ) -> Bool {
   let own_ref = input.output_reference
   let terms = current.terms
+  let reserve = assets.lovelace_of(input.output.value) - current.escrow
   when action is {
     Contribute { buyer, principal } -> {
       expect current.status == Fundraising && principal > 0
@@ -206,6 +214,7 @@ fn spend_state(
           escrow: current.escrow + principal,
           receipts: current.receipts + 1,
         },
+        reserve,
         [Pair(receipt_token, 1)],
       )
     }
@@ -230,6 +239,7 @@ fn spend_state(
           escrow: 0,
           receipts: 0,
         },
+        reserve,
         [],
       )
     }
@@ -245,6 +255,7 @@ fn spend_state(
         tx,
         policy,
         CampaignDatum { ..current, status: Cancelled },
+        reserve,
         [],
       )
     }
@@ -275,24 +286,38 @@ fn spend_state(
           escrow: current.escrow - record.principal,
           receipts: current.receipts - 1,
         },
+        reserve,
         [Pair(receipt_token, -1)],
       )
     }
-    Redeem { holder, amount } -> {
-      expect Settled { .. } = current.status
-      and {
-        amount > 0,
-        list.has(tx.extra_signatories, terms.merchant),
-        list.has(tx.extra_signatories, holder),
-        state.credit_delta(tx, policy, holder) == -amount,
-        state.check_transition(
-          tx,
-          policy,
-          current,
-          [Pair(credit_token, -amount)],
-        ),
-      }
-    }
+    Redeem { holder, amount } ->
+      redeem(tx, policy, current, reserve, [holder], amount)
+    RedeemWallet { holders, amount } ->
+      redeem(tx, policy, current, reserve, holders, amount)
     _ -> False
+  }
+}
+
+fn redeem(
+  tx: Transaction,
+  policy: PolicyId,
+  current: CampaignDatum,
+  reserve: Int,
+  holders: List<VerificationKeyHash>,
+  amount: Int,
+) -> Bool {
+  expect Settled { .. } = current.status
+  and {
+    amount > 0,
+    list.has(tx.extra_signatories, current.terms.merchant),
+    list.all(holders, fn(holder) { list.has(tx.extra_signatories, holder) }),
+    state.credit_delta(tx, policy, holders) == -amount,
+    state.check_transition(
+      tx,
+      policy,
+      current,
+      reserve,
+      [Pair(credit_token, -amount)],
+    ),
   }
 }
