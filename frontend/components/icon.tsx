@@ -11,6 +11,20 @@ const STROKES = {
       <path d="M10 20v-4h4v4" />
     </>
   ),
+  // A compass: looking around the neighbourhood.
+  explore: (
+    <>
+      <circle cx="12" cy="12" r="9" />
+      <path d="m15.500 8.500-2 5-5 2 2-5 5-2Z" />
+    </>
+  ),
+  // A ticket with its notches: the credits a person holds.
+  credits: (
+    <>
+      <path d="M4 6h16v4a2 2 0 0 0 0 4v4H4v-4a2 2 0 0 0 0-4V6Z" />
+      <path d="M14 6v2.500M14 11v2M14 15.500V18" />
+    </>
+  ),
   // A shield with a check: the buyer's protection.
   protected: (
     <>
@@ -38,6 +52,28 @@ const STROKES = {
     <>
       <path d="M6 11h12v9H6z" />
       <path d="M8.500 11V8a3.500 3.500 0 0 1 7 0v3" />
+    </>
+  ),
+  // A clock: how long a raise still runs.
+  clock: (
+    <>
+      <circle cx="12" cy="12" r="9" />
+      <path d="M12 7v5l3 2" />
+    </>
+  ),
+  // A map pin: where the shop is.
+  pin: (
+    <>
+      <path d="M12 21s-6.500-5.600-6.500-10.500a6.500 6.500 0 0 1 13 0C18.500 15.400 12 21 12 21Z" />
+      <circle cx="12" cy="10.500" r="2.300" />
+    </>
+  ),
+  // A closed wallet with its clasp.
+  wallet: (
+    <>
+      <path d="M4 7.500A2.500 2.500 0 0 1 6.500 5H17v3" />
+      <path d="M4 7.500V17a2 2 0 0 0 2 2h14V8H6.500A2.500 2.500 0 0 1 4 7.500Z" />
+      <path d="M16 13.500h.010" />
     </>
   ),
 } as const;

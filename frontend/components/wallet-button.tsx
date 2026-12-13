@@ -3,14 +3,12 @@
 import { useRef } from "react";
 
 import { formatBalance } from "@/lib/format";
+import { BUTTON_STYLE, LINK_STYLE } from "@/lib/styles";
+import { Icon } from "./icon";
 import { useWallet } from "./wallet-context";
 
 const LACE_URL = "https://www.lace.io";
 const FAUCET_URL = "https://docs.cardano.org/cardano-testnets/tools/faucet";
-
-const link = "font-semibold text-primary-container underline underline-offset-4";
-const primaryButton =
-  "inline-flex min-h-[48px] w-full items-center justify-center gap-space-sm border-2 border-primary-container bg-primary-container px-space-md font-label-lg text-label-lg text-on-primary transition-colors hover:border-primary hover:bg-primary disabled:opacity-60";
 
 function shorten(address: string): string {
   return `${address.slice(0, 12)}…${address.slice(-6)}`;
@@ -18,7 +16,9 @@ function shorten(address: string): string {
 
 /**
  * The wallet button of the header and the sheet it opens: which wallets this
- * browser has, the connection, or how to get a wallet when there is none.
+ * browser has, the connection, or how to get a wallet when there is none. The
+ * sheet comes up from the bottom of a phone and sits in the middle of a wide
+ * screen; a click on the dimmed page behind it closes it.
  */
 export function WalletButton() {
   const { state, reconnecting, network, connect, disconnect } = useWallet();
@@ -30,12 +30,16 @@ export function WalletButton() {
       <button
         type="button"
         onClick={() => dialog.current?.showModal()}
-        className={`min-h-[40px] border-2 border-primary-container px-space-md font-label-md text-label-md transition-colors ${
+        aria-busy={reconnecting && !connected}
+        className={`inline-flex min-h-[40px] items-center gap-space-sm rounded-full px-space-md font-label-md text-label-md transition-[background-color,color,transform] duration-200 ease-out-quart active:scale-[0.97] ${
           connected
-            ? "bg-primary-container text-on-primary hover:bg-primary"
-            : "bg-surface text-primary-container hover:bg-primary-container hover:text-on-primary"
+            ? "bg-surface-container text-on-surface hover:bg-surface-container-high"
+            : "bg-on-surface text-inverse-on-surface hover:bg-primary"
         }`}
       >
+        {connected
+          ? <span aria-hidden className="size-2 rounded-full bg-success" />
+          : <Icon name="wallet" className="size-5" />}
         {connected
           ? "Billetera conectada"
           : reconnecting
@@ -46,23 +50,28 @@ export function WalletButton() {
       <dialog
         ref={dialog}
         aria-labelledby="wallet-title"
-        className="m-auto w-[min(100vw-2rem,26rem)] border-2 border-primary-container bg-surface-container-lowest p-space-lg text-on-surface backdrop:bg-primary/40"
+        onClick={(event) => {
+          if (event.target === event.currentTarget) event.currentTarget.close();
+        }}
+        className="sheet mx-auto mt-auto mb-0 w-full max-w-full rounded-t-[1.75rem] bg-surface-container-lowest text-on-surface shadow-float sm:m-auto sm:w-[26rem] sm:rounded-card"
       >
-        <div className="flex flex-col gap-space-md">
-          <h2 id="wallet-title" className="font-headline-sm text-headline-sm text-primary">
+        <div className="flex flex-col gap-space-md p-space-lg pb-[calc(1.5rem+env(safe-area-inset-bottom))]">
+          {/* The handle of a sheet that came up from the bottom edge. */}
+          <span aria-hidden className="-mt-space-sm h-1 w-10 self-center rounded-full bg-outline-variant sm:hidden" />
+          <h2 id="wallet-title" className="font-headline-md text-headline-md text-on-surface">
             Tu billetera
           </h2>
 
           {network?.localWallet && (
             <p>
-              <a href={network.localWallet} target="_blank" rel="noreferrer" className={link}>
+              <a href={network.localWallet} target="_blank" rel="noreferrer" className={LINK_STYLE}>
                 Abrir la billetera del devnet
               </a>
               {" "}para crear una cuenta y cargar ADA de prueba.
             </p>
           )}
           {state.step === "searching" && (
-            <p className="text-on-surface-variant">
+            <p className="animate-pulse text-on-surface-variant">
               {reconnecting
                 ? "Reconectando tu billetera…"
                 : "Buscando una billetera en este navegador…"}
@@ -70,7 +79,7 @@ export function WalletButton() {
           )}
 
           {state.step === "offline" && (
-            <p role="alert" className="text-stamp-red">
+            <p role="alert" className="text-error">
               No se pudo cargar la conexión con billeteras. Revisá tu internet y
               recargá la página.
             </p>
@@ -84,13 +93,13 @@ export function WalletButton() {
               </p>
               <ol className="flex list-decimal flex-col gap-space-sm pl-5">
                 <li>
-                  <a className={link} href={LACE_URL} target="_blank" rel="noreferrer">
+                  <a className={LINK_STYLE} href={LACE_URL} target="_blank" rel="noreferrer">
                     Instalá Lace
                   </a>{" "}
                   y elegí la red configurada{network ? ` (${network.name})` : ""}.
                 </li>
                 <li>
-                  <a className={link} href={FAUCET_URL} target="_blank" rel="noreferrer">
+                  <a className={LINK_STYLE} href={FAUCET_URL} target="_blank" rel="noreferrer">
                     Pedí plata de prueba
                   </a>{" "}
                   para tu billetera.
@@ -108,8 +117,9 @@ export function WalletButton() {
                   <button
                     key={w.id}
                     type="button"
-                    className={primaryButton}
+                    className={`${BUTTON_STYLE.primary} w-full`}
                     disabled={state.step === "connecting"}
+                    aria-busy={state.step === "connecting" && state.name === w.name}
                     onClick={() => connect(w)}
                   >
                     {/* Wallet icons are data URIs supplied by each extension. */}
@@ -122,7 +132,7 @@ export function WalletButton() {
                 ))}
               </div>
               {state.step === "choose" && state.error && (
-                <p role="alert" className="text-stamp-red">
+                <p role="alert" className="text-error">
                   {state.error}
                 </p>
               )}
@@ -131,26 +141,26 @@ export function WalletButton() {
 
           {state.step === "connected" && (
             <>
-              <div className="flex flex-col gap-space-xs">
-                <span className="font-label-md text-label-md text-on-surface-variant">
+              <div className="flex flex-col gap-space-xs rounded-field bg-inverse-surface p-space-md text-inverse-on-surface">
+                <span className="font-label-md text-label-md text-white/70">
                   Saldo en {state.connection.name}
                 </span>
-                <span className="font-headline-lg text-headline-lg text-primary tabular-nums">
+                <span className="font-headline-lg text-headline-lg tabular-nums">
                   {formatBalance(state.connection.balance)} {state.connection.isTestnet ? "tADA" : "ADA"}
                 </span>
                 <span
-                  className="font-body-sm text-body-sm text-on-surface-variant"
+                  className="font-body-sm text-body-sm text-white/70"
                   title={state.connection.address}
                 >
                   {shorten(state.connection.address)}
                 </span>
               </div>
               {network && state.connection.isTestnet !== (network.networkId === 0) && (
-                <p role="alert" className="text-stamp-red">
+                <p role="alert" className="text-error">
                   Seleccioná {network.name} en tu billetera y volvé a conectar.
                 </p>
               )}
-              <button type="button" className={`${link} self-start`} onClick={disconnect}>
+              <button type="button" className={`${LINK_STYLE} self-start`} onClick={disconnect}>
                 Desconectar
               </button>
             </>
@@ -159,7 +169,7 @@ export function WalletButton() {
           <button
             type="button"
             onClick={() => dialog.current?.close()}
-            className="min-h-[48px] border-2 border-primary-container bg-surface font-label-lg text-label-lg text-primary-container transition-colors hover:bg-primary-container hover:text-on-primary"
+            className={BUTTON_STYLE.secondary}
           >
             Cerrar
           </button>

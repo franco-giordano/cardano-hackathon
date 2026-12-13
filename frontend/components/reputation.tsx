@@ -16,7 +16,7 @@ export function LevelBadge({ level }: { level: Level }) {
     );
   }
   return (
-    <span className="inline-flex items-center gap-space-xs font-label-md text-label-md text-stamp-green">
+    <span className="inline-flex items-center gap-space-xs font-label-md text-label-md text-success">
       <Icon name="done" className="h-4 w-4" />
       {LEVEL_NAME[level]}
     </span>
@@ -52,12 +52,12 @@ export function CheckList({
                       {check.title}
                     </span>
                     {done ? (
-                      <span className="inline-flex shrink-0 items-center gap-space-xs font-label-md text-label-md text-stamp-green">
+                      <span className="inline-flex shrink-0 items-center gap-space-xs rounded-full bg-success-container px-3 py-1 font-label-sm text-label-sm text-success">
                         <Icon name="done" className="h-4 w-4" />
                         Listo
                       </span>
                     ) : (
-                      <span className="shrink-0 font-label-md text-label-md text-on-surface-variant">
+                      <span className="shrink-0 rounded-full bg-surface-container px-3 py-1 font-label-sm text-label-sm text-on-surface-variant">
                         Pendiente
                       </span>
                     )}

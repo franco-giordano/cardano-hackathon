@@ -9,6 +9,10 @@ export * from "./settings.js";
 // page uses the same copy of Mesh as the builders it hands the wallet to.
 export { BrowserWallet, MeshWallet, TxBuilder, type BuiltTx, type Wallet } from "@meshsdk/core";
 
+// Checks a CIP-8 message signature. The server uses it to accept a request;
+// the page uses it to tell whether the wallet signed what it was asked to.
+export { checkSignature } from "@meshsdk/core";
+
 export * from "./yapa.js";
 export type {
   CampaignOffer, CampaignReceipt, CampaignSettings, CampaignState, CampaignStatus, CampaignTerms,

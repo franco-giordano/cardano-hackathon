@@ -6,7 +6,7 @@ import {
   creditsByDay, describePace, ESTIMATED_DATES_NOTE, formatAda, formatCredits, sumReceipts,
   type ChainCampaign,
 } from "@/lib/yapa-live";
-import { BUTTON_STYLE } from "@/lib/styles";
+import { BUTTON_STYLE, CARD_STYLE, CARD_TITLE_STYLE } from "@/lib/styles";
 import { useWallet } from "./wallet-context";
 import { CreditsChart } from "./credits-chart";
 
@@ -16,9 +16,9 @@ const DECIMALS = 2;
 
 function Stat({ name, children }: { name: string; children: React.ReactNode }) {
   return (
-    <div className="flex flex-col justify-end">
+    <div className="flex flex-col justify-end gap-0.5 rounded-field bg-surface-container-low p-space-sm">
       <dt className="font-body-sm text-body-sm text-on-surface-variant">{name}</dt>
-      <dd className="font-headline-sm text-headline-sm text-primary">{children}</dd>
+      <dd className="font-headline-sm text-headline-sm text-on-surface tabular-nums">{children}</dd>
     </div>
   );
 }
@@ -29,7 +29,7 @@ function Contributions({ campaign }: { campaign: ChainCampaign }) {
   if (receipts.length === 0) {
     // A vesting output leaves the chain with its last claim, so having none
     // does not mean the wallet never contributed.
-    return <p>{balance > 0n ? "No te quedan créditos por retirar en esta campaña." :
+    return <p className="text-on-surface-variant">{balance > 0n ? "No te quedan créditos por retirar en esta campaña." :
       "Esta billetera no tiene aportes con créditos por retirar en esta campaña."}</p>;
   }
   const available = sumReceipts(receipts, "available");
@@ -50,14 +50,14 @@ function Contributions({ campaign }: { campaign: ChainCampaign }) {
       {/* The chart has every day. In words, only the pace: a row per day
           would be as long as the schedule. */}
       <p className="tabular-nums">{describePace(total, campaign.vesting, DECIMALS)}</p>
-      {campaign.settledAt === null && <p className="font-body-sm text-body-sm">{ESTIMATED_DATES_NOTE}</p>}
+      {campaign.settledAt === null && <p className="font-body-sm text-body-sm text-on-surface-variant">{ESTIMATED_DATES_NOTE}</p>}
       {pendingActivation && (
-        <Link href="/mis-creditos" className={`${BUTTON_STYLE.secondary} text-center @md:self-start`}>
+        <Link href="/mis-creditos" className={`${BUTTON_STYLE.secondary} @md:self-start`}>
           Activar cupones en Mis créditos
         </Link>
       )}
       {available > 0n && (
-        <Link href="/mis-creditos" className={`${BUTTON_STYLE.secondary} text-center @md:self-start`}>
+        <Link href="/mis-creditos" className={`${BUTTON_STYLE.secondary} @md:self-start`}>
           Retirar {formatCredits(available, DECIMALS)} créditos en Mis créditos
         </Link>
       )}
@@ -79,20 +79,21 @@ export function YourContribution({ campaign, error, className = "" }: {
   const { state, reconnecting } = useWallet();
   const balance = BigInt(campaign?.balance ?? "0");
   return (
-    <section className={`@container flex flex-col gap-space-sm border border-primary-container bg-surface-container-lowest p-space-md ${className}`}>
-      <h2 className="font-headline-sm text-headline-sm text-primary">Tu aporte</h2>
+    <section className={`@container ${CARD_STYLE} ${className}`}>
+      <h2 className={CARD_TITLE_STYLE}>Tu aporte</h2>
       {state.step !== "connected" ? (
         reconnecting
-          ? <p role="status">Buscando tu billetera…</p>
-          : <p>Conectá tu billetera para ver cuánto aportaste y cuántos créditos vas a tener cada día.</p>
+          ? <p role="status" className="animate-pulse text-on-surface-variant">Buscando tu billetera…</p>
+          : <p className="text-on-surface-variant">Conectá tu billetera para ver cuánto aportaste y cuántos créditos vas a tener cada día.</p>
       ) : error ? <p role="alert">{error}</p>
         : campaign ? (
           <>
             {balance > 0n && (
-              <div className="flex flex-wrap items-center justify-between gap-space-sm border border-on-secondary-fixed bg-secondary-container p-space-md text-on-secondary-fixed">
+              // What the wallet already holds, on the ink panel.
+              <div className="flex animate-fade-in flex-wrap items-center justify-between gap-space-sm rounded-field bg-inverse-surface p-space-md text-inverse-on-surface">
                 <div>
-                  <p className="font-label-md text-label-md">Disponibles para gastar</p>
-                  <p className="font-headline-sm text-headline-sm tabular-nums">{formatCredits(balance)} créditos</p>
+                  <p className="font-label-md text-label-md text-white/70">Disponibles para gastar</p>
+                  <p className="font-headline-md text-headline-md tabular-nums">{formatCredits(balance)} créditos</p>
                 </div>
                 <Link href={`/canjear/${campaign.id}`} className={BUTTON_STYLE.primary}>Canjear créditos</Link>
               </div>
@@ -100,7 +101,7 @@ export function YourContribution({ campaign, error, className = "" }: {
             <Contributions campaign={campaign} />
           </>
         )
-        : <p role="status">Buscando tus aportes…</p>}
+        : <p role="status" className="animate-pulse text-on-surface-variant">Buscando tus aportes…</p>}
     </section>
   );
 }

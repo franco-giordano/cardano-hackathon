@@ -6,7 +6,7 @@ import { Suspense, useEffect, useState } from "react";
 import { TransactionStatus, useTransaction } from "@/components/chain-hooks";
 import { Header, Page } from "@/components/header";
 import { yapaApi, type YapaSignRequest, formatCredits } from "@/lib/yapa-live";
-import { BUTTON_STYLE, TITLE_STYLE } from "@/lib/styles";
+import { BUTTON_STYLE, CARD_STYLE, TITLE_STYLE } from "@/lib/styles";
 
 function ConfirmFromRoute() {
   const { id } = useParams<{ id: string }>();
@@ -28,11 +28,14 @@ function ConfirmFromRoute() {
     <>
         <h1 className={TITLE_STYLE}>Confirmar canje</h1>
         {error && <p role="alert">{error}</p>}
-        {!signRequest && !error && <p role="status">Buscando el canje…</p>}
+        {!signRequest && !error && <p role="status" className="animate-pulse text-on-surface-variant">Buscando el canje…</p>}
         {signRequest && (
-          <section className="flex flex-col gap-space-sm">
-            <p>{signRequest.shop} · {formatCredits(signRequest.amount ?? "0")} créditos</p>
-            <button type="button" className={BUTTON_STYLE.primary} disabled={redemption.busy || !!redemption.hash}
+          <section className={`${CARD_STYLE} animate-rise`}>
+            <p className="flex flex-col rounded-field bg-primary-container p-space-md text-on-primary-container">
+              <span className="font-label-md text-label-md">{signRequest.shop}</span>
+              <strong className="font-headline-lg text-headline-lg text-primary tabular-nums">{formatCredits(signRequest.amount ?? "0")} créditos</strong>
+            </p>
+            <button type="button" className={BUTTON_STYLE.primary} disabled={redemption.busy || !!redemption.hash} aria-busy={redemption.busy}
               onClick={() => redemption.accept(signRequest)}>
               Firmar y confirmar el canje
             </button>

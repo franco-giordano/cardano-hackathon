@@ -14,12 +14,12 @@ export function VerifyButton({ title }: { title: string }) {
         type="button"
         onClick={() => setNotice(true)}
         aria-label={`Completar: ${title}`}
-        className="self-start font-label-md text-label-md text-primary-container underline underline-offset-4"
+        className="self-start font-label-md text-label-md text-on-surface underline decoration-outline underline-offset-4 transition-colors duration-200 hover:text-primary hover:decoration-primary"
       >
         Completar
       </button>
       {notice && (
-        <p role="status" className="font-body-sm text-body-sm font-semibold text-primary">
+        <p role="status" className="animate-fade-in font-body-sm text-body-sm font-semibold text-on-surface">
           Todavía no se puede completar desde acá: es una versión de prueba.
         </p>
       )}
