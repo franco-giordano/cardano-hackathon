@@ -19,8 +19,8 @@ import {
   LEVEL_NAME,
   type CheckKey,
 } from "@/lib/reputation";
-import { useWallet } from "./wallet-context";
-import { BUTTON_STYLE } from "@/lib/styles";
+import { signMessage, useWallet } from "./wallet-context";
+import { BUTTON_STYLE, CARD_STYLE, CHOICE_STYLE, FIELD_STYLE, LINK_STYLE } from "@/lib/styles";
 import { Icon } from "./icon";
 import { photoDigest, PhotoFields, photoSelectionError, sendPhotoEdit, type PhotoSelection } from "./campaign-photo-fields";
 
@@ -29,12 +29,11 @@ const EXTRAS = [10, 15, 20, 25, 30];
 const WEEKS = [4, 8, 12];
 const EXAMPLE = 10_000_000n;
 
-const field =
-  "min-h-[48px] w-full border border-primary-container bg-surface px-space-md py-space-sm text-on-surface placeholder:text-outline";
+const field = FIELD_STYLE;
 const label = "font-label-lg text-label-lg text-on-surface";
 
 /**
- * A row of mutually exclusive choices, as square toggle buttons. The choices
+ * A row of mutually exclusive choices, as pills. The choices
  * `locked` returns true for show a padlock and cannot be picked.
  */
 function Choices<T extends number>({
@@ -68,15 +67,9 @@ function Choices<T extends number>({
               disabled={closed}
               aria-pressed={option === selected}
               onClick={() => select(option)}
-              className={`flex min-h-[48px] flex-col items-center justify-center border-2 font-label-md text-label-md tabular-nums transition-colors ${
-                closed
-                  ? "border-outline-variant bg-surface-container text-on-surface-variant"
-                  : option === selected
-                    ? "border-primary-container bg-primary-container text-on-primary"
-                    : "border-primary-container bg-surface text-primary-container hover:bg-primary-container hover:text-on-primary"
-              }`}
+              className={`${CHOICE_STYLE[closed ? "locked" : option === selected ? "on" : "off"]} flex-col`}
             >
-              {closed && <Icon name="lock" className="h-4 w-4" />}
+              {closed && <Icon name="lock" className="size-3.5 shrink-0" />}
               {show(option)}
             </button>
           );
@@ -96,9 +89,14 @@ function Step({
   children: React.ReactNode;
 }) {
   return (
-    <section className="flex flex-col gap-space-md border border-primary-container bg-surface-container-lowest p-space-md">
-      <h2 className="font-headline-md text-headline-md text-primary">
-        {number}. {title}
+    <section style={{ animationDelay: `${(number - 1) * 70}ms` }} className={`${CARD_STYLE} animate-rise`}>
+      <h2 className="mb-space-xs flex items-center gap-space-sm font-headline-sm text-headline-sm text-on-surface">
+        {/* The form is a sequence: each step carries its place in it. */}
+        <span aria-hidden className="grid size-8 shrink-0 place-items-center rounded-full bg-primary-container font-label-lg text-label-lg text-on-primary-container tabular-nums">
+          {number}
+        </span>
+        <span className="sr-only">{number}. </span>
+        {title}
       </h2>
       {children}
     </section>
@@ -188,7 +186,7 @@ export function CampaignForm({
       const input = { ...fields, operation: "request-opening", id: attempted.current.id };
       const { expires, message } = await adelantoApi<{ expires: number; message: string }>("", input);
       setProgress("Confirmá la solicitud en tu billetera…");
-      const proof = await wallet.signData(message, address);
+      const proof = await signMessage(state.connection, message, address);
       const signed = { ...input, expires, proof };
       for (const [index, { file }] of uploads.entries()) {
         setProgress(`Subiendo foto ${index + 1} de ${uploads.length}…`);
@@ -245,7 +243,7 @@ export function CampaignForm({
           <label className="flex flex-col gap-space-sm">
             <span className={label}>Meta</span>
             <span className="relative flex items-center">
-              <span className="pointer-events-none absolute left-space-md font-headline-md text-headline-md text-primary">
+              <span className="pointer-events-none absolute left-space-md font-headline-sm text-headline-sm text-on-surface-variant">
                 ADA
               </span>
               <input
@@ -253,7 +251,7 @@ export function CampaignForm({
                 autoComplete="off"
                 value={formatThousands(target)}
                 onChange={(e) => setTarget(parseAmount(e.target.value, 1_000_000_000n))}
-                className="min-h-[56px] w-full border border-primary-container bg-surface pr-space-md pl-20 font-headline-lg text-headline-lg text-primary tabular-nums"
+                className="min-h-[64px] w-full rounded-field bg-surface-container pr-space-md pl-[4.5rem] font-headline-lg text-headline-lg text-on-surface tabular-nums transition-colors duration-200 hover:bg-surface-container-high focus:bg-surface-container-lowest"
               />
             </span>
           </label>
@@ -293,7 +291,7 @@ export function CampaignForm({
               </p>
               <Link
                 href="/comercio/verificacion"
-                className="self-start font-label-lg text-label-lg text-primary-container underline underline-offset-4"
+                className={`${LINK_STYLE} self-start`}
               >
                 Completá tus verificaciones para dar menos extra
               </Link>
@@ -315,19 +313,19 @@ export function CampaignForm({
             canjean todos juntos.
           </p>
         </Step>
-        <section className="flex min-w-0 flex-col gap-space-md border border-primary-container bg-surface-container-lowest p-space-md xl:col-span-2">
-          <h2 className="font-headline-md text-headline-md text-primary">Fotos del comercio</h2>
+        <section className={`${CARD_STYLE} min-w-0 xl:col-span-2`}>
+          <h2 className="font-headline-sm text-headline-sm text-on-surface">Fotos del comercio</h2>
           <p className="font-body-sm text-body-sm text-on-surface-variant">
             Podés agregar hasta {MAX_CAMPAIGN_IMAGES} fotos. La primera será la portada cuando se publique la campaña.
           </p>
           {photos.length > 0 && (
             <div className="grid gap-space-md sm:grid-cols-2">
               {photos.map((photo, index) => (
-                <fieldset key={photo.id} className="flex min-w-0 flex-col gap-space-sm border border-outline-variant p-space-sm">
-                  <legend className="px-space-xs font-label-md text-label-md">{index === 0 ? "Portada" : `Foto ${index + 1}`}</legend>
+                <fieldset key={photo.id} className="flex min-w-0 animate-fade-in flex-col gap-space-sm rounded-field bg-surface-container-low p-space-md">
+                  <legend className="float-left mb-space-xs w-full font-label-lg text-label-lg text-on-surface">{index === 0 ? "Portada" : `Foto ${index + 1}`}</legend>
                   <PhotoFields value={photo} disabled={busy} onChange={value => setPhotos(previous =>
                     previous.map(item => item.id === photo.id ? { ...value, id: item.id } : item))} />
-                  <button type="button" className="self-start underline" disabled={busy}
+                  <button type="button" className={`${LINK_STYLE} self-start`} disabled={busy}
                     aria-label={index === 0 ? "Quitar portada" : `Quitar foto ${index + 1}`}
                     onClick={() => setPhotos(previous => previous.filter(item => item.id !== photo.id))}>
                     Quitar foto
@@ -344,20 +342,21 @@ export function CampaignForm({
           )}
         </section>
       </div>
-      <aside className="flex min-w-0 flex-col gap-space-md lg:sticky lg:top-space-lg">
+      <aside className="flex min-w-0 flex-col gap-space-md lg:sticky lg:top-[calc(68px+1.5rem)]">
         <section
           aria-live="polite"
-          className="torn-edge-bottom mb-2 flex flex-col gap-space-sm border-x border-t border-on-secondary-fixed bg-secondary-container p-space-lg text-on-secondary-fixed"
+          className="flex flex-col gap-space-sm rounded-card bg-primary-container p-space-lg text-on-primary-container"
         >
-          <span>Quien pone {formatAda(EXAMPLE)} recibe</span>
-          <span className="font-headline-lg text-headline-lg text-stamp-red tabular-nums">
+          <span className="font-label-lg text-label-lg">Quien pone {formatAda(EXAMPLE)} recibe</span>
+          {/* Keyed by the amount: a new total steps in when the extra changes. */}
+          <span key={exampleCredits.toString()} className="animate-tick font-headline-lg text-headline-lg text-primary tabular-nums">
             {formatCredits(exampleCredits)} en créditos
           </span>
           <span className="font-body-sm text-body-sm tabular-nums">
             de a poco durante {weeks} semanas: unos{" "}
             {formatCredits(exampleCredits / BigInt(weeks * 7), 2)} por día
           </span>
-          <div className="flex flex-col gap-space-xs border-t border-on-secondary-fixed pt-space-sm font-body-sm text-body-sm tabular-nums">
+          <div className="flex flex-col gap-space-xs border-t border-primary/25 pt-space-sm font-body-sm text-body-sm tabular-nums">
             <span>
               Vos recibís {formatAda(merchantPayout(targetLovelace, FEE_BPS))} si recaudás toda la meta
             </span>
@@ -369,14 +368,18 @@ export function CampaignForm({
         </section>
 
         <div className="flex flex-col gap-space-sm">
-          <button type="button" className={BUTTON_STYLE.primary} disabled={busy} onClick={() => void publish()}>
+          <button type="button" className={BUTTON_STYLE.primary} disabled={busy} aria-busy={busy} onClick={() => void publish()}>
             {busy ? "Enviando solicitud…" : "Enviar campaña a revisión"}
           </button>
-          {progress && <p role="status">{progress}</p>}
+          {progress && <p key={progress} role="status" className="animate-tick font-label-md text-label-md">{progress}</p>}
           <p className="font-body-sm text-body-sm text-on-surface-variant">
             La campaña queda pendiente hasta que Adelanto la apruebe y firmes la apertura.
           </p>
-          {error && <p role="alert">{error}</p>}
+          {error && (
+            <p role="alert" className="animate-fade-in rounded-field bg-error-container px-space-md py-space-sm font-label-md text-label-md text-on-error-container">
+              {error}
+            </p>
+          )}
         </div>
       </aside>
     </div>

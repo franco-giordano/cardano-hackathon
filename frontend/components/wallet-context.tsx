@@ -74,6 +74,37 @@ export async function walletAddresses(wallet: BrowserWallet) {
   return { address, addresses: [...new Set([...used, ...fundingAddresses])], fundingAddresses };
 }
 
+// The name under which the wallet of the local devnet (Yaci DevKit) announces
+// itself in `window.cardano`.
+const DEVNET_WALLET = "yacidevkit";
+
+const toHex = (text: string) =>
+  Array.from(new TextEncoder().encode(text), (byte) => byte.toString(16).padStart(2, "0")).join("");
+
+/**
+ * Has the wallet sign a message (CIP-8), so the server can check who sent a
+ * request.
+ *
+ * The wallet of the local devnet builds the signature with its two arguments
+ * swapped (seen in Yaci DevKit 0.12.0): it signs the address and files the
+ * message where the address goes, and the server rejects that as a signature
+ * that does not match the wallet. So a signature of that wallet is checked
+ * here, and when it does not hold the wallet is asked again with the two
+ * swapped, which comes out right. A devnet wallet that signs properly never
+ * takes the second path, and no other wallet is ever asked twice.
+ */
+export async function signMessage(connection: Connection, message: string, address: string) {
+  const { wallet } = connection;
+  const proof = await wallet.signData(message, address);
+  // The second path needs the address as the wallet gives it, in bytes, and
+  // that is only at hand for the address the wallet is connected with.
+  if (connection.id !== DEVNET_WALLET || address !== connection.address) return proof;
+  const { checkSignature } = await loadMesh();
+  if (await checkSignature(message, proof, address).catch(() => false)) return proof;
+  const cip30 = wallet._walletInstance;
+  return cip30.signData(toHex(message), await cip30.getChangeAddress());
+}
+
 /** Opens the wallet and reads what the page shows about it. */
 async function openWallet(chosen: Wallet): Promise<Connection> {
   const { BrowserWallet } = await loadMesh();
@@ -84,6 +115,7 @@ async function openWallet(chosen: Wallet): Promise<Connection> {
     wallet.getNetworkId(),
   ]);
   return {
+    id: chosen.id,
     name: chosen.name,
     wallet,
     balance: BigInt(lovelace),
@@ -93,6 +125,8 @@ async function openWallet(chosen: Wallet): Promise<Connection> {
 }
 
 export type Connection = {
+  /** The wallet's name in `window.cardano`. */
+  id: string;
   name: string;
   /** The CIP-30 wallet; hand it to the off-chain builders as the payer. */
   wallet: BrowserWallet;

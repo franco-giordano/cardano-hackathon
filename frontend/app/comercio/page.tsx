@@ -9,7 +9,7 @@ import { Header, Page } from "@/components/header";
 import { RedemptionScanner } from "@/components/redemption-scanner";
 import { Tabs } from "@/components/tabs";
 import { readyToSettle, formatAda, formatDateTime, splitCampaigns } from "@/lib/adelanto-live";
-import { BUTTON_STYLE, GRID_STYLE, TITLE_STYLE } from "@/lib/styles";
+import { BUTTON_STYLE, CARD_STYLE, CARD_TITLE_STYLE, GRID_STYLE, TITLE_STYLE } from "@/lib/styles";
 
 const LISTS = {
   open: { name: "Abiertas", empty: "No tenés campañas abiertas en esta red." },
@@ -26,10 +26,10 @@ export default function ShopDashboard() {
       <Header />
       <Page width="wide">
         <h1 className={TITLE_STYLE}>Tu comercio</h1>
-        {state.step !== "connected" ? <p>Conectá la billetera del comercio para ver sus campañas.</p> :
-          loading ? <p role="status">Buscando tus campañas…</p> :
+        {state.step !== "connected" ? <p className="text-on-surface-variant">Conectá la billetera del comercio para ver sus campañas.</p> :
+          loading ? <p role="status" className="animate-pulse text-on-surface-variant">Buscando tus campañas…</p> :
           error ? <p role="alert">{error}</p> :
-          lists.open.length + lists.closed.length === 0 ? <p>Esta billetera todavía no publicó campañas en esta red.</p> : (
+          lists.open.length + lists.closed.length === 0 ? <p className="text-on-surface-variant">Esta billetera todavía no publicó campañas en esta red.</p> : (
             <>
               <Tabs
                 label="Tus campañas"
@@ -39,11 +39,13 @@ export default function ShopDashboard() {
                   key, name: LISTS[key].name, count: lists[key].length,
                 }))}
               />
-              {lists[list].length === 0 && <p>{LISTS[list].empty}</p>}
+              {lists[list].length === 0 && <p className="animate-fade-in text-on-surface-variant">{LISTS[list].empty}</p>}
               <div className={GRID_STYLE}>
-                {lists[list].map((campaign) => (
-                  <section key={campaign.id} className="flex flex-col gap-space-sm border border-primary-container bg-surface-container-lowest p-space-md">
-                    <Link href={`/campana/${campaign.id}`} className="font-headline-sm text-headline-sm underline">
+                {lists[list].map((campaign, i) => (
+                  <section key={campaign.id} style={{ animationDelay: `${Math.min(i, 8) * 70}ms` }}
+                    className={`${CARD_STYLE} animate-rise text-on-surface-variant`}>
+                    <Link href={`/campana/${campaign.id}`} transitionTypes={["nav-forward"]}
+                      className={`${CARD_TITLE_STYLE} self-start transition-colors duration-200 hover:text-primary`}>
                       {campaign.shop}
                     </Link>
                     {campaign.status === "cancelled" ? (
@@ -62,7 +64,7 @@ export default function ShopDashboard() {
             </>
           )}
         <Link href="/comercio/crear" className={`${BUTTON_STYLE.primary} lg:self-start`}>Crear una campaña</Link>
-        <p>Para confirmar un canje, escaneá el QR del cliente o abrí el enlace que te comparte.</p>
+        <p className="text-on-surface-variant">Para confirmar un canje, escaneá el QR del cliente o abrí el enlace que te comparte.</p>
         <RedemptionScanner />
       </Page>
     </>

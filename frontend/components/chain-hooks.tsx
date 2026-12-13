@@ -146,19 +146,34 @@ export function useTransaction(refresh?: () => void) {
   };
 }
 
+/**
+ * Where a transaction is: the step it is on and, once it is sent, the link to
+ * its receipt on the explorer (or its hash, on a network that has none, like
+ * the local devnet). It sits under the button that started it, which can be
+ * below the fold, so it brings itself into view when it appears and again
+ * when the receipt arrives.
+ */
 export function TransactionStatus({ notice, hash }: { notice?: string; hash?: string }) {
   const { network } = useWallet();
   const explorer = network?.transactionExplorer;
-  if (!notice && !hash) return null;
+  const box = useRef<HTMLDivElement>(null);
+  const shown = !!notice || !!hash;
+  useEffect(() => {
+    if (!shown) return;
+    const still = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+    box.current?.scrollIntoView({ block: "nearest", behavior: still ? "auto" : "smooth" });
+  }, [shown, hash]);
+  if (!shown) return null;
   return (
-    <div role="status" className="break-all font-body-sm text-body-sm text-primary">
-      {notice}
+    <div ref={box} role="status" className="flex scroll-my-28 animate-fade-in flex-col items-start gap-space-xs rounded-field bg-surface-container px-space-md py-space-sm font-body-sm text-body-sm break-words text-on-surface">
+      {/* Keyed by its text, so each new step of a transaction steps in. */}
+      {notice && <span key={notice} className="animate-tick font-label-md text-label-md">{notice}</span>}
       {hash && (explorer ? (
         <a href={explorer + encodeURIComponent(hash)} target="_blank" rel="noopener noreferrer"
-          className="mt-space-xs inline-block underline">
+          className="font-semibold underline decoration-outline underline-offset-4 transition-colors duration-200 hover:text-primary hover:decoration-primary">
           Ver comprobante
         </a>
-      ) : <p className="mt-space-xs font-mono text-xs">{hash}</p>)}
+      ) : <p className="font-mono text-xs break-all">{hash}</p>)}
     </div>
   );
 }

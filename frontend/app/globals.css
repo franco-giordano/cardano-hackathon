@@ -1,42 +1,42 @@
 @import "tailwindcss";
 
 /*
- * Adelanto looks like the receipt book of a neighbourhood shop: blue ink on
- * white paper, a yellow duplicate sheet, a red numbering stamp, a green rubber
- * stamp. One light theme; paper has no dark mode.
+ * Adelanto looks like a delivery app with the volume turned down: big photos,
+ * white cards on a cool grey ground, pill buttons, a tab bar at the bottom of
+ * a phone. One warm colour, kept for what a person acts on (the main button,
+ * the extra credits, the progress, the current tab); everything else is ink
+ * and grey. One light theme.
  *
- * The tokens are the "Talonario Porteño" design system of the Stitch project
- * the screens were designed in, under the same names, so a screen's markup
- * ports over with its classes unchanged.
+ * The tokens keep the Material names the screens were first drawn with, so a
+ * class says what a colour is for and not which colour it is.
  */
 @theme {
-  /* Ink and paper */
-  --color-primary: #001772;
+  /* The one warm colour, and its tint for what is on offer */
+  --color-primary: #d9381e;
+  --color-primary-strong: #b52c15;
   --color-on-primary: #ffffff;
-  --color-primary-container: #1b2f8f;
-  --color-on-primary-container: #8d9eff;
-  --color-primary-fixed: #dee0ff;
-  --color-surface: #f7f9fd;
+  --color-primary-container: #fce9e3;
+  --color-on-primary-container: #8a200c;
+  /* Ground, cards and what sits on a card */
+  --color-surface: #f3f4f7;
   --color-surface-container-lowest: #ffffff;
-  --color-surface-container-low: #f2f4f8;
+  --color-surface-container-low: #f8f9fb;
   --color-surface-container: #eceef2;
-  --color-surface-container-high: #e6e8ec;
-  --color-surface-variant: #e0e3e6;
-  --color-on-surface: #181c1f;
-  --color-on-surface-variant: #454652;
-  --color-outline: #757683;
-  --color-outline-variant: #c5c5d4;
-  /* The yellow duplicate sheet */
-  --color-secondary: #6d5e00;
-  --color-secondary-container: #fbe36a;
-  --color-on-secondary-container: #746400;
-  --color-on-secondary-fixed: #211b00;
-  /* Stamps: red for the amount that matters, green for protection */
-  --color-stamp-red: #d0242b;
-  --color-stamp-green: #17774c;
-  --color-error: #ba1a1a;
-  --color-error-container: #ffdad6;
-  --color-on-error-container: #93000a;
+  --color-surface-container-high: #dfe2e8;
+  /* Ink */
+  --color-on-surface: #1b1f33;
+  --color-on-surface-variant: #5a6072;
+  --color-outline: #8b90a0;
+  --color-outline-variant: #d9dce3;
+  /* The ink panel: what the wallet already holds */
+  --color-inverse-surface: #1b1f33;
+  --color-inverse-on-surface: #ffffff;
+  /* States */
+  --color-success: #0f7a4f;
+  --color-success-container: #dff3e8;
+  --color-error: #b3123a;
+  --color-error-container: #fce4ea;
+  --color-on-error-container: #7a0b26;
 
   --spacing-space-xs: 0.25rem;
   --spacing-space-sm: 0.5rem;
@@ -46,37 +46,48 @@
   --spacing-gutter: 1rem;
   --spacing-margin: 1.25rem;
 
+  /* A card and its photo share a radius; what you type in is a size down. */
+  --radius-card: 1.25rem;
+  --radius-field: 0.875rem;
+
+  /* Only what floats over the page casts a shadow. */
+  --shadow-float: 0 10px 30px -10px rgb(27 31 51 / 0.25), 0 2px 6px -2px rgb(27 31 51 / 0.1);
+  --shadow-lift: 0 18px 36px -18px rgb(27 31 51 / 0.35);
+
+  --ease-out-quart: cubic-bezier(0.25, 1, 0.5, 1);
+
   --font-display-lg: var(--font-bricolage), system-ui, sans-serif;
   --font-display-lg-mobile: var(--font-bricolage), system-ui, sans-serif;
   --font-headline-lg: var(--font-bricolage), system-ui, sans-serif;
   --font-headline-md: var(--font-bricolage), system-ui, sans-serif;
   --font-headline-sm: var(--font-bricolage), system-ui, sans-serif;
-  --font-body-lg: var(--font-open-sans), system-ui, sans-serif;
-  --font-body-md: var(--font-open-sans), system-ui, sans-serif;
-  --font-body-sm: var(--font-open-sans), system-ui, sans-serif;
-  --font-label-lg: var(--font-open-sans), system-ui, sans-serif;
-  --font-label-md: var(--font-open-sans), system-ui, sans-serif;
-  --font-label-sm: var(--font-open-sans), system-ui, sans-serif;
+  --font-body-lg: var(--font-figtree), system-ui, sans-serif;
+  --font-body-md: var(--font-figtree), system-ui, sans-serif;
+  --font-body-sm: var(--font-figtree), system-ui, sans-serif;
+  --font-label-lg: var(--font-figtree), system-ui, sans-serif;
+  --font-label-md: var(--font-figtree), system-ui, sans-serif;
+  --font-label-sm: var(--font-figtree), system-ui, sans-serif;
 
   --text-display-lg: 40px;
-  --text-display-lg--line-height: 46px;
-  --text-display-lg--letter-spacing: -0.02em;
+  --text-display-lg--line-height: 44px;
+  --text-display-lg--letter-spacing: -0.025em;
   --text-display-lg--font-weight: 700;
   --text-display-lg-mobile: 32px;
-  --text-display-lg-mobile--line-height: 38px;
-  --text-display-lg-mobile--letter-spacing: -0.02em;
+  --text-display-lg-mobile--line-height: 36px;
+  --text-display-lg-mobile--letter-spacing: -0.025em;
   --text-display-lg-mobile--font-weight: 700;
   --text-headline-lg: 32px;
-  --text-headline-lg--line-height: 38px;
-  --text-headline-lg--letter-spacing: -0.01em;
+  --text-headline-lg--line-height: 36px;
+  --text-headline-lg--letter-spacing: -0.02em;
   --text-headline-lg--font-weight: 700;
   --text-headline-md: 24px;
   --text-headline-md--line-height: 30px;
-  --text-headline-md--letter-spacing: -0.01em;
-  --text-headline-md--font-weight: 600;
+  --text-headline-md--letter-spacing: -0.015em;
+  --text-headline-md--font-weight: 700;
   --text-headline-sm: 20px;
   --text-headline-sm--line-height: 26px;
-  --text-headline-sm--font-weight: 600;
+  --text-headline-sm--letter-spacing: -0.01em;
+  --text-headline-sm--font-weight: 700;
   --text-body-lg: 18px;
   --text-body-lg--line-height: 28px;
   --text-body-lg--font-weight: 400;
@@ -95,29 +106,255 @@
   --text-label-sm: 12px;
   --text-label-sm--line-height: 16px;
   --text-label-sm--font-weight: 600;
+
+  /* Things arriving: a card, a photo, a number that just changed. */
+  --animate-rise: rise 520ms cubic-bezier(0.25, 1, 0.5, 1) backwards;
+  --animate-fade-in: fade-in 320ms ease-out backwards;
+  --animate-tick: tick 220ms cubic-bezier(0.25, 1, 0.5, 1) backwards;
+  /* A raise's bar filling up to where it is. */
+  --animate-grow: grow 900ms cubic-bezier(0.25, 1, 0.5, 1) 180ms both;
+  /* The line of a chart, drawn from its first day to its last. */
+  --animate-draw: draw 1100ms cubic-bezier(0.25, 1, 0.5, 1) 200ms backwards;
+  /* A placeholder waiting for its content. */
+  --animate-shimmer: shimmer 1.5s linear infinite;
+
+  @keyframes rise {
+    from {
+      opacity: 0;
+      translate: 0 14px;
+    }
+  }
+  @keyframes fade-in {
+    from {
+      opacity: 0;
+    }
+  }
+  @keyframes tick {
+    from {
+      opacity: 0;
+      translate: 0 0.2em;
+    }
+  }
+  @keyframes grow {
+    from {
+      clip-path: inset(0 100% 0 0 round 999px);
+    }
+    to {
+      clip-path: inset(0 0 0 0 round 999px);
+    }
+  }
+  @keyframes draw {
+    from {
+      stroke-dashoffset: 1;
+    }
+  }
+  @keyframes shimmer {
+    to {
+      background-position: -200% 0;
+    }
+  }
+}
+
+@layer base {
+  :root {
+    /* Lets a `details` open to its own height (see below). */
+    interpolate-size: allow-keywords;
+    -webkit-tap-highlight-color: transparent;
+  }
+
+  ::selection {
+    background: var(--color-primary-container);
+    color: var(--color-on-primary-container);
+  }
+
+  /*
+   * What the pointer says: a hand over anything that answers a click, a
+   * "no" over what cannot be used now, and "working" over what is waiting on
+   * the wallet or the chain.
+   */
+  a[href],
+  button,
+  summary,
+  select,
+  label[for],
+  [role="button"],
+  input[type="file"],
+  ::file-selector-button {
+    cursor: pointer;
+  }
+
+  :disabled,
+  [aria-disabled="true"] {
+    cursor: not-allowed;
+  }
+
+  [aria-busy="true"] {
+    cursor: progress;
+  }
 }
 
 :focus-visible {
-  outline: 3px solid var(--color-primary-container);
+  outline: 3px solid var(--color-primary);
   outline-offset: 2px;
 }
 
-/* The torn bottom edge of a sheet pulled out of the receipt book. */
-.torn-edge-bottom {
-  position: relative;
+/* A placeholder the size of what is loading, with a slow sheen across it. */
+.skeleton {
+  background-image: linear-gradient(
+    100deg,
+    var(--color-surface-container) 40%,
+    var(--color-surface-container-low) 50%,
+    var(--color-surface-container) 60%
+  );
+  background-size: 200% 100%;
+  animation: var(--animate-shimmer);
 }
 
-.torn-edge-bottom::after {
-  content: "";
-  position: absolute;
-  left: 0;
-  right: 0;
-  bottom: -8px;
-  height: 8px;
-  background-image:
-    linear-gradient(135deg, var(--color-secondary-container) 50%, transparent 50%),
-    linear-gradient(225deg, var(--color-secondary-container) 50%, transparent 50%);
-  background-position: top left;
-  background-size: 16px 8px;
-  background-repeat: repeat-x;
+/*
+ * The wallet sheet: it comes up from the bottom edge on a phone and settles
+ * in the middle of a wide screen, and the page dims behind it. `overlay` and
+ * `display` are in the transition so it also animates on the way out.
+ */
+dialog.sheet {
+  opacity: 0;
+  translate: 0 2rem;
+  transition:
+    opacity 220ms ease-out,
+    translate 320ms var(--ease-out-quart),
+    overlay 320ms allow-discrete,
+    display 320ms allow-discrete;
+}
+
+dialog.sheet[open] {
+  opacity: 1;
+  translate: 0 0;
+
+  @starting-style {
+    opacity: 0;
+    translate: 0 2rem;
+  }
+}
+
+dialog.sheet::backdrop {
+  background-color: rgb(27 31 51 / 0);
+  transition:
+    background-color 320ms ease-out,
+    overlay 320ms allow-discrete,
+    display 320ms allow-discrete;
+}
+
+dialog.sheet[open]::backdrop {
+  background-color: rgb(27 31 51 / 0.5);
+
+  @starting-style {
+    background-color: rgb(27 31 51 / 0);
+  }
+}
+
+/* A `details` opens and closes to its own height. */
+details::details-content {
+  block-size: 0;
+  overflow: clip;
+  transition:
+    block-size 320ms var(--ease-out-quart),
+    content-visibility 320ms allow-discrete;
+}
+
+details[open]::details-content {
+  block-size: auto;
+}
+
+/*
+ * Going from one screen to another. The bars stay where they are; the content
+ * between them leaves quickly and the new one arrives a little slower. Into a
+ * campaign it comes from the right, back out of it from the left, and between
+ * sections it rises in place.
+ */
+::view-transition {
+  pointer-events: none;
+}
+
+::view-transition-group(site-header),
+::view-transition-group(site-tabs) {
+  animation: none;
+  z-index: 100;
+}
+
+::view-transition-old(site-header),
+::view-transition-old(site-tabs) {
+  display: none;
+}
+
+::view-transition-new(site-header),
+::view-transition-new(site-tabs) {
+  animation: none;
+}
+
+::view-transition-old(.page-out) {
+  animation: 140ms ease-in both fade-in reverse;
+}
+
+::view-transition-new(.page-in) {
+  animation:
+    240ms ease-out 110ms both fade-in,
+    420ms var(--ease-out-quart) both page-rise;
+}
+
+::view-transition-old(.nav-forward) {
+  --slide-offset: -48px;
+  animation:
+    140ms ease-in both fade-in reverse,
+    380ms var(--ease-out-quart) both page-slide reverse;
+}
+
+::view-transition-new(.nav-forward) {
+  --slide-offset: 48px;
+  animation:
+    240ms ease-out 110ms both fade-in,
+    420ms var(--ease-out-quart) both page-slide;
+}
+
+::view-transition-old(.nav-back) {
+  --slide-offset: 48px;
+  animation:
+    140ms ease-in both fade-in reverse,
+    380ms var(--ease-out-quart) both page-slide reverse;
+}
+
+::view-transition-new(.nav-back) {
+  --slide-offset: -48px;
+  animation:
+    240ms ease-out 110ms both fade-in,
+    420ms var(--ease-out-quart) both page-slide;
+}
+
+@keyframes page-rise {
+  from {
+    translate: 0 12px;
+  }
+}
+
+@keyframes page-slide {
+  from {
+    translate: var(--slide-offset) 0;
+  }
+}
+
+/* Nothing moves for someone who asked for less motion: states just change. */
+@media (prefers-reduced-motion: reduce) {
+  *,
+  ::before,
+  ::after {
+    animation-duration: 0.01ms !important;
+    animation-delay: 0s !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+  }
+
+  ::view-transition-old(*),
+  ::view-transition-new(*),
+  ::view-transition-group(*) {
+    animation-duration: 0s !important;
+    animation-delay: 0s !important;
+  }
 }

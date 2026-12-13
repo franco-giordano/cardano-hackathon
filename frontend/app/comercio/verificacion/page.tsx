@@ -7,7 +7,7 @@ import { Header, Tag, Page } from "@/components/header";
 import { Icon } from "@/components/icon";
 import { CheckList } from "@/components/reputation";
 import { findCampaign, MY_SHOP } from "@/lib/campaigns";
-import { TITLE_STYLE } from "@/lib/styles";
+import { CARD_STYLE, CARD_TITLE_STYLE, TITLE_STYLE } from "@/lib/styles";
 import { formatPercent } from "@/lib/format";
 import {
   reaches,
@@ -40,9 +40,10 @@ export default function Verification() {
       <Page>
         <Link
           href="/comercio"
-          className="flex items-center gap-space-xs self-start font-label-md text-label-md text-primary-container"
+          transitionTypes={["nav-back"]}
+          className="group flex items-center gap-space-xs self-start font-label-md text-label-md text-on-surface-variant transition-colors duration-200 hover:text-primary"
         >
-          <Icon name="back" className="h-4 w-4" />
+          <Icon name="back" className="h-4 w-4 transition-transform duration-200 ease-out-quart group-hover:-translate-x-0.5" />
           Tu comercio
         </Link>
 
@@ -58,7 +59,7 @@ export default function Verification() {
 
         <section
           aria-label="Niveles"
-          className="flex flex-col border border-primary-container bg-surface-container-lowest"
+          className="flex flex-col gap-space-xs rounded-card bg-surface-container-lowest p-space-sm"
         >
           {LEVELS.map((step) => {
             const current = step === level;
@@ -66,12 +67,12 @@ export default function Verification() {
             return (
               <div
                 key={step}
-                className={`flex flex-col gap-space-xs border-b border-primary-container p-space-md last:border-b-0 ${
-                  current ? "bg-secondary-container text-on-secondary-fixed" : ""
+                className={`flex flex-col gap-space-xs rounded-field p-space-md ${
+                  current ? "bg-primary-container text-on-primary-container" : "text-on-surface-variant"
                 }`}
               >
                 <div className="flex items-baseline justify-between gap-space-sm">
-                  <h2 className="font-headline-sm text-headline-sm">
+                  <h2 className={`font-headline-sm text-headline-sm ${current ? "text-primary" : "text-on-surface"}`}>
                     {LEVEL_NAME[step]}
                   </h2>
                   <span className="shrink-0 font-label-md text-label-md">
@@ -92,8 +93,8 @@ export default function Verification() {
           })}
         </section>
 
-        <section className="flex flex-col gap-space-md border border-primary-container bg-surface-container-lowest p-space-md">
-          <h2 className="border-b border-primary-container pb-space-xs font-headline-sm text-headline-sm text-primary">
+        <section className={CARD_STYLE}>
+          <h2 className={CARD_TITLE_STYLE}>
             Tus verificaciones
           </h2>
           <CheckList

@@ -19,12 +19,12 @@ function RedeemFromRoute() {
         <h1 className={TITLE_STYLE}>
           {campaign ? `Canjear en ${campaign.shop}` : "Canjear créditos"}
         </h1>
-        {state.step !== "connected" ? <p>Conectá la billetera que tiene los créditos.</p> :
-          loading ? <p role="status">Consultando tus créditos…</p> :
+        {state.step !== "connected" ? <p className="text-on-surface-variant">Conectá la billetera que tiene los créditos.</p> :
+          loading ? <p role="status" className="animate-pulse text-on-surface-variant">Consultando tus créditos…</p> :
           error ? <p role="alert">{error}</p> :
           campaign && BigInt(campaign.balance) > 0n
             ? <RedemptionVoucher key={campaign.id} campaignId={campaign.id} credits={BigInt(campaign.balance)} />
-            : <p>Todavía no tenés créditos disponibles para canjear en este comercio.</p>}
+            : <p className="text-on-surface-variant">Todavía no tenés créditos disponibles para canjear en este comercio.</p>}
     </>
   );
 }

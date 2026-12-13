@@ -4,7 +4,7 @@ import Link from "next/link";
 import { useEffect, useState } from "react";
 import { adelantoApi } from "@/lib/adelanto-live";
 import type { CampaignRequestStatus } from "@/lib/campaign-request";
-import { BUTTON_STYLE } from "@/lib/styles";
+import { BUTTON_STYLE, CARD_STYLE, LINK_STYLE } from "@/lib/styles";
 import { TransactionStatus, useTransaction } from "./chain-hooks";
 
 const messages: Record<CampaignRequestStatus["status"], string> = {
@@ -34,20 +34,20 @@ export function OpeningStatus({ id }: { id: string }) {
 
   const data = result && "data" in result ? result.data : undefined;
   return (
-    <section className="flex max-w-xl flex-col items-start gap-space-md border border-primary-container bg-surface-container-lowest p-space-lg">
+    <section className={`${CARD_STYLE} max-w-xl animate-rise items-start`}>
       <div aria-live="polite">
-        {data && <h2 className="font-headline-md text-headline-md text-primary">{data.shop}</h2>}
+        {data && <h2 className="font-headline-md text-headline-md text-on-surface">{data.shop}</h2>}
         <p>{data ? messages[data.status] : result && "error" in result ? result.error : "Consultando solicitud…"}</p>
       </div>
-      <p className="break-all font-body-sm text-body-sm">Solicitud {id}</p>
+      <p className="font-body-sm text-body-sm break-all text-on-surface-variant">Solicitud {id}</p>
       {data?.signing && (
-        <button type="button" className={BUTTON_STYLE.primary} disabled={opening.busy}
+        <button type="button" className={BUTTON_STYLE.primary} disabled={opening.busy} aria-busy={opening.busy}
           onClick={() => void opening.accept(data.signing!)}>
           Firmar y publicar
         </button>
       )}
       {data?.status === "submitting" && (
-        <button type="button" className={BUTTON_STYLE.primary} disabled={opening.busy}
+        <button type="button" className={BUTTON_STYLE.primary} disabled={opening.busy} aria-busy={opening.busy}
           onClick={() => void opening.resume(data.draft!)}>
           Reintentar envío
         </button>
@@ -60,7 +60,7 @@ export function OpeningStatus({ id }: { id: string }) {
           Actualizar estado
         </button>
       )}
-      <Link href="/comercio/crear" className="underline">Crear otra campaña</Link>
+      <Link href="/comercio/crear" className={LINK_STYLE}>Crear otra campaña</Link>
     </section>
   );
 }

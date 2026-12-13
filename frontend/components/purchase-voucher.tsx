@@ -8,14 +8,15 @@ import {
   type ChainCampaign,
 } from "@/lib/adelanto-live";
 import { formatPercent } from "@/lib/format";
+import { BUTTON_STYLE, CARD_SURFACE_STYLE, CHOICE_STYLE } from "@/lib/styles";
 import { TransactionStatus, useTransaction } from "./chain-hooks";
 
 const QUICK_AMOUNTS = [5n, 10n, 20n];
 
 /**
- * The purchase voucher, on the yellow duplicate sheet: type what you put in,
- * read what you get and how it reaches you. The numbers come from the
- * arithmetic the contract checks.
+ * The purchase: type what you put in, read what you get and how it reaches
+ * you. What you get sits on the warm tint, the one place the card raises its
+ * voice. The numbers come from the arithmetic the contract checks.
  */
 export function PurchaseVoucher({ campaign, refresh }: { campaign: ChainCampaign; refresh: () => void }) {
   const [amountText, setAmountText] = useState("10");
@@ -30,19 +31,13 @@ export function PurchaseVoucher({ campaign, refresh }: { campaign: ChainCampaign
   }
 
   return (
-    <section
-      aria-label="Comprar créditos"
-      className="torn-edge-bottom mb-2 flex flex-col gap-space-md border-x border-t border-on-secondary-fixed bg-secondary-container p-space-lg"
-    >
+    <section aria-label="Comprar créditos" className={`flex flex-col gap-space-md ${CARD_SURFACE_STYLE}`}>
       <div className="flex flex-col gap-space-sm">
-        <label
-          htmlFor="amount"
-          className="font-label-lg text-label-lg text-on-secondary-fixed"
-        >
+        <label htmlFor="amount" className="font-label-lg text-label-lg text-on-surface">
           Ponés
         </label>
         <div className="relative flex items-center">
-          <span className="pointer-events-none absolute left-space-md font-headline-md text-headline-md text-on-secondary-fixed">
+          <span className="pointer-events-none absolute left-space-md font-headline-sm text-headline-sm text-on-surface-variant">
             ADA
           </span>
           <input
@@ -52,11 +47,11 @@ export function PurchaseVoucher({ campaign, refresh }: { campaign: ChainCampaign
             value={amountText}
             disabled={purchase.busy}
             onChange={(e) => setAmountText(e.target.value)}
-            className="min-h-[48px] w-full border border-primary-container bg-surface pr-space-md pl-20 font-headline-md text-headline-md text-primary tabular-nums"
+            className="min-h-[64px] w-full rounded-field bg-surface-container pr-space-md pl-[4.5rem] font-headline-lg text-headline-lg text-on-surface tabular-nums transition-colors duration-200 hover:bg-surface-container-high focus:bg-surface-container-lowest disabled:opacity-60"
           />
         </div>
-        <p className="text-body-sm">Usá una coma para los decimales. Vas a aportar {formatAda(principal)}.</p>
-        <div className="grid grid-cols-3 gap-space-sm pt-space-xs">
+        <p className="font-body-sm text-body-sm text-on-surface-variant">Usá una coma para los decimales. Vas a aportar {formatAda(principal)}.</p>
+        <div className="grid grid-cols-3 gap-space-sm">
           {QUICK_AMOUNTS.map((quick) => (
             <button
               key={quick.toString()}
@@ -64,11 +59,7 @@ export function PurchaseVoucher({ campaign, refresh }: { campaign: ChainCampaign
               aria-pressed={principal === adaToLovelace(quick)}
               disabled={purchase.busy}
               onClick={() => setAmountText(quick.toString())}
-              className={`min-h-[48px] border-2 border-primary-container font-label-md text-label-md tabular-nums transition-colors ${
-                principal === adaToLovelace(quick)
-                  ? "bg-primary-container text-on-primary"
-                  : "bg-surface text-primary-container hover:bg-primary-container hover:text-on-primary"
-              }`}
+              className={CHOICE_STYLE[principal === adaToLovelace(quick) ? "on" : "off"]}
             >
               {formatAda(adaToLovelace(quick))}
             </button>
@@ -78,13 +69,14 @@ export function PurchaseVoucher({ campaign, refresh }: { campaign: ChainCampaign
 
       <div
         aria-live="polite"
-        className="flex flex-col gap-space-xs border-t border-dashed border-on-secondary-fixed pt-space-md"
+        className="flex flex-col gap-space-xs rounded-field bg-primary-container p-space-md text-on-primary-container"
       >
-        <span className="font-label-lg text-label-lg text-on-secondary-fixed">Recibís</span>
-        <span className="font-display-lg text-display-lg text-stamp-red tabular-nums">
+        <span className="font-label-lg text-label-lg">Recibís</span>
+        {/* Keyed by the amount: a new total steps in when the old one changes. */}
+        <span key={credits.toString()} className="animate-tick font-display-lg text-display-lg text-primary tabular-nums">
           {formatCredits(credits)}
         </span>
-        <p className="font-body-sm text-body-sm text-on-secondary-fixed">
+        <p className="font-body-sm text-body-sm">
           en créditos para gastar en el local, un {formatPercent(extra)} % más
           por pagar antes
         </p>
@@ -93,8 +85,8 @@ export function PurchaseVoucher({ campaign, refresh }: { campaign: ChainCampaign
       {/* Outside the live region: a screen reader hears the total on every
           keystroke, not how it arrives. The campaign is still open, so the
           schedule counts from its close. */}
-      <div className="flex flex-col gap-space-xs text-on-secondary-fixed">
-        <span className="font-label-lg text-label-lg">
+      <div className="flex flex-col gap-space-xs text-on-surface-variant">
+        <span className="font-label-lg text-label-lg text-on-surface">
           {duration ? `Te llegan de a poco, durante ${duration}` : "Te llegan todos el mismo día"}
         </span>
         <p className="font-body-sm text-body-sm tabular-nums">{describePace(credits, campaign.vesting, 2)}</p>
@@ -109,7 +101,8 @@ export function PurchaseVoucher({ campaign, refresh }: { campaign: ChainCampaign
         type="button"
         onClick={buy}
         disabled={principal === 0n || purchase.busy}
-        className="mt-space-xs min-h-[48px] w-full border-2 border-primary-container bg-primary-container font-label-lg text-label-lg text-on-primary transition-colors hover:border-primary hover:bg-primary disabled:opacity-50"
+        aria-busy={purchase.busy}
+        className={`${BUTTON_STYLE.primary} w-full`}
       >
         Comprar créditos
       </button>

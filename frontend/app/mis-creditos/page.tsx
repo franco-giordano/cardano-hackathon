@@ -9,13 +9,14 @@ import { Header, Page } from "@/components/header";
 import {
   endOfDay, vestedBy, formatAda, formatCredits, formatDay, sumReceipts, type ChainCampaign,
 } from "@/lib/adelanto-live";
-import { BUTTON_STYLE, GRID_STYLE, TITLE_STYLE } from "@/lib/styles";
+import { BUTTON_STYLE, CARD_STYLE, CARD_TITLE_STYLE, GRID_STYLE, TITLE_STYLE } from "@/lib/styles";
 
 // A summary reads in two places, cut and never rounded up. The exact amounts
 // are where they are spent, in the redemption.
 const DECIMALS = 2;
 
-function Holding({ campaign, refresh }: { campaign: ChainCampaign; refresh: () => void }) {
+/** What the wallet holds in one campaign. `order` is its place in the list: the cards arrive one after another. */
+function Holding({ campaign, order, refresh }: { campaign: ChainCampaign; order: number; refresh: () => void }) {
   const claim = useTransaction(refresh);
   const [progress, setProgress] = useState<string>();
   const { receipts } = campaign;
@@ -53,15 +54,22 @@ function Holding({ campaign, refresh }: { campaign: ChainCampaign; refresh: () =
   }
 
   return (
-    <section className="flex flex-col gap-space-sm border border-primary-container bg-surface-container-lowest p-space-md">
-      <Link href={`/campana/${campaign.id}`} className="font-headline-sm text-headline-sm text-primary">
+    <section style={{ animationDelay: `${Math.min(order, 8) * 70}ms` }} className={`${CARD_STYLE} animate-rise`}>
+      <Link href={`/campana/${campaign.id}`} transitionTypes={["nav-forward"]}
+        className={`${CARD_TITLE_STYLE} self-start transition-colors duration-200 hover:text-primary`}>
         {campaign.shop}
       </Link>
-      {campaign.status !== "cancelled" && (
+      {campaign.status !== "cancelled" && (BigInt(campaign.balance) > 0n ? (
+        // What the wallet already holds, on the ink panel.
+        <p className="flex flex-col rounded-field bg-inverse-surface p-space-md text-inverse-on-surface">
+          <strong className="font-headline-md text-headline-md tabular-nums">{formatCredits(campaign.balance, DECIMALS)} créditos</strong>
+          <span className="font-label-md text-label-md text-white/70">para usar hoy</span>
+        </p>
+      ) : (
         <p><strong>{formatCredits(campaign.balance, DECIMALS)} créditos</strong> para usar hoy</p>
-      )}
+      ))}
       {receipts.length > 0 && campaign.status !== "cancelled" && (
-        <div className="flex flex-col gap-space-xs border-t border-outline-variant pt-space-sm">
+        <div className="flex flex-col gap-space-xs text-on-surface-variant tabular-nums">
           <p>
             Aportaste {formatAda(sumReceipts(receipts, "principal"), DECIMALS)}
             {receipts.length > 1 && ` en ${receipts.length} aportes`}.
@@ -84,7 +92,7 @@ function Holding({ campaign, refresh }: { campaign: ChainCampaign; refresh: () =
       )}
       {pending.length > 0 && campaign.status === "settled" && (
         <div className="flex flex-col gap-space-xs">
-          <button type="button" className={BUTTON_STYLE.secondary} disabled={claim.busy || !!progress}
+          <button type="button" className={BUTTON_STYLE.secondary} disabled={claim.busy || !!progress} aria-busy={claim.busy}
             onClick={() => processReceipts("activate")}>
             Activar {pending.length === 1 ? "cupón" : `${pending.length} cupones`}
           </button>
@@ -103,7 +111,7 @@ function Holding({ campaign, refresh }: { campaign: ChainCampaign; refresh: () =
       {pending.length > 0 && campaign.status === "cancelled" && (
         <div className="flex flex-col gap-space-xs">
           <p>La campaña se canceló. Podés recuperar {formatAda(sumReceipts(pending, "principal"), DECIMALS)} más el depósito de cada recibo.</p>
-          <button type="button" className={BUTTON_STYLE.secondary} disabled={claim.busy || !!progress}
+          <button type="button" className={BUTTON_STYLE.secondary} disabled={claim.busy || !!progress} aria-busy={claim.busy}
             onClick={() => processReceipts("refund")}>
             Solicitar {pending.length === 1 ? "reembolso" : `${pending.length} reembolsos`}
           </button>
@@ -111,7 +119,7 @@ function Holding({ campaign, refresh }: { campaign: ChainCampaign; refresh: () =
       )}
       {ready.length > 0 && (
         <>
-          <button type="button" className={BUTTON_STYLE.secondary} disabled={claim.busy || !!progress}
+          <button type="button" className={BUTTON_STYLE.secondary} disabled={claim.busy || !!progress} aria-busy={claim.busy}
             onClick={withdraw}>
             Retirar {formatCredits(available, DECIMALS)} créditos
           </button>
@@ -125,7 +133,7 @@ function Holding({ campaign, refresh }: { campaign: ChainCampaign; refresh: () =
       {BigInt(campaign.balance) > 0n && (
         <Link href={`/canjear/${campaign.id}`} className={BUTTON_STYLE.primary}>Canjear créditos</Link>
       )}
-      {progress && <p role="status" className="font-body-sm text-body-sm text-primary">{progress}</p>}
+      {progress && <p role="status" className="font-label-md text-label-md text-on-surface">{progress}</p>}
       <TransactionStatus notice={claim.notice} hash={claim.hash} />
     </section>
   );
@@ -142,17 +150,17 @@ export default function MyCredits() {
         <h1 className={TITLE_STYLE}>Mis créditos</h1>
         {state.step === "connected" ? (
           <>
-            {loading && <p role="status">Consultando tus créditos…</p>}
+            {loading && <p role="status" className="animate-pulse text-on-surface-variant">Consultando tus créditos…</p>}
             {error && <p role="alert">{error}</p>}
-            {holdings?.length === 0 && <p>Todavía no tenés aportes ni créditos en esta red.</p>}
+            {holdings?.length === 0 && <p className="text-on-surface-variant">Todavía no tenés aportes ni créditos en esta red.</p>}
             {!!holdings?.length && (
               <div className={GRID_STYLE}>
-                {holdings.map((campaign) => <Holding key={campaign.id} campaign={campaign} refresh={refresh} />)}
+                {holdings.map((campaign, i) => <Holding key={campaign.id} campaign={campaign} order={i} refresh={refresh} />)}
               </div>
             )}
             <button type="button" className={`${BUTTON_STYLE.secondary} lg:self-start`} onClick={refresh}>Actualizar créditos</button>
           </>
-        ) : <p>Conectá tu billetera para ver tus aportes y créditos.</p>}
+        ) : <p className="text-on-surface-variant">Conectá tu billetera para ver tus aportes y créditos.</p>}
       </Page>
     </>
   );

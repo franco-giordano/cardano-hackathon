@@ -3,6 +3,7 @@ import { useEffect, useRef, useState } from "react";
 
 import { scannedRedemptionPath } from "@/lib/redemption-link";
 import { BUTTON_STYLE } from "@/lib/styles";
+import { Icon } from "./icon";
 
 const scanError = "No se pudo escanear con la cámara.";
 
@@ -112,10 +113,10 @@ function CameraScanner() {
       {error ? (
         <p role="alert">{error} También podés abrir el enlace que te comparte el cliente.</p>
       ) : (
-        <p role="status">{status}</p>
+        <p role="status" className="text-on-surface-variant">{status}</p>
       )}
       <video ref={videoRef} autoPlay muted playsInline aria-label="Vista de la cámara"
-        hidden={!!error} className="w-full max-w-sm rounded-md bg-black" />
+        hidden={!!error} className="w-full max-w-sm animate-fade-in rounded-card bg-black" />
     </>
   );
 }
@@ -127,6 +128,7 @@ export function RedemptionScanner() {
     <section className="flex flex-col items-start gap-space-sm">
       <button type="button" className={BUTTON_STYLE.secondary} aria-expanded={open}
         onClick={() => setOpen(!open)}>
+        <Icon name="scan" className="size-5" />
         {open ? "Cerrar cámara" : "Escanear código QR"}
       </button>
       {open && <CameraScanner />}

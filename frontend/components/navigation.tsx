@@ -3,10 +3,12 @@
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 
-const SECTIONS = [
-  { href: "/", name: "Explorar", includes: ["/campana"] },
-  { href: "/mis-creditos", name: "Mis créditos", includes: ["/canjear"] },
-  { href: "/comercio", name: "Mi comercio", includes: [] as string[] },
+import { Icon, type IconName } from "./icon";
+
+const SECTIONS: { href: string; name: string; icon: IconName; includes: string[] }[] = [
+  { href: "/", name: "Explorar", icon: "explore", includes: ["/campana"] },
+  { href: "/mis-creditos", name: "Mis créditos", icon: "credits", includes: ["/canjear"] },
+  { href: "/comercio", name: "Mi comercio", icon: "shop", includes: [] },
 ];
 
 function isCurrent(path: string, section: (typeof SECTIONS)[number]): boolean {
@@ -19,17 +21,41 @@ function isCurrent(path: string, section: (typeof SECTIONS)[number]): boolean {
 }
 
 /**
- * The three places a person goes: browse, what they hold, their own shop. It
- * is a cell of the header's grid: a full row of equal tabs on a phone, and from
- * `lg` up a group beside the name, as tall as the bar so the marker of the
- * current section still rests on the bar's bottom edge.
+ * The three places a person goes: browse, what they hold, their own shop.
+ * `tabs` is the bar fixed to the bottom of a phone, an icon over each name;
+ * `bar` is the row of pills inside the header from `lg` up. A screen renders
+ * both and shows one.
  */
-export function Navigation() {
+export function Navigation({ as }: { as: "tabs" | "bar" }) {
   const path = usePathname();
+  if (as === "bar") {
+    return (
+      <nav aria-label="Secciones" className="hidden items-center gap-space-xs lg:flex">
+        {SECTIONS.map((section) => {
+          const current = isCurrent(path, section);
+          return (
+            <Link
+              key={section.href}
+              href={section.href}
+              aria-current={current ? "page" : undefined}
+              className={`flex min-h-[40px] items-center rounded-full px-space-md font-label-md text-label-md transition-colors duration-200 active:scale-[0.97] ${
+                current
+                  ? "bg-primary-container text-on-primary-container"
+                  : "text-on-surface-variant hover:bg-surface-container hover:text-on-surface"
+              }`}
+            >
+              {section.name}
+            </Link>
+          );
+        })}
+      </nav>
+    );
+  }
   return (
     <nav
       aria-label="Secciones"
-      className="col-span-2 flex lg:col-span-1 lg:col-start-2 lg:row-start-1 lg:self-stretch"
+      style={{ viewTransitionName: "site-tabs" }}
+      className="fixed inset-x-0 bottom-0 z-30 grid grid-cols-3 border-t border-outline-variant bg-surface-container-lowest pb-[env(safe-area-inset-bottom)] shadow-float lg:hidden"
     >
       {SECTIONS.map((section) => {
         const current = isCurrent(path, section);
@@ -38,12 +64,18 @@ export function Navigation() {
             key={section.href}
             href={section.href}
             aria-current={current ? "page" : undefined}
-            className={`flex min-h-[44px] flex-1 items-center justify-center border-b-4 font-label-md text-label-md transition-colors lg:flex-none lg:px-space-md lg:pt-1 ${
-              current
-                ? "border-primary-container text-primary"
-                : "border-transparent text-on-surface-variant hover:text-primary"
+            className={`group relative flex min-h-[60px] flex-col items-center justify-center gap-0.5 font-label-sm text-label-sm transition-colors duration-200 ${
+              current ? "text-primary" : "text-on-surface-variant hover:text-on-surface"
             }`}
           >
+            {/* The mark of the current section, on the bar's top edge. */}
+            <span
+              aria-hidden
+              className={`absolute top-0 h-[3px] w-10 rounded-b-full bg-primary transition-transform duration-300 ease-out-quart ${
+                current ? "scale-x-100" : "scale-x-0"
+              }`}
+            />
+            <Icon name={section.icon} className="transition-transform duration-200 ease-out-quart group-active:scale-90" />
             {section.name}
           </Link>
         );

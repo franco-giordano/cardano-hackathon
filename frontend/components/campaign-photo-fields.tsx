@@ -2,7 +2,11 @@
 
 import { IMAGE_TYPES, MAX_IMAGE_BYTES } from "@/lib/campaign-media";
 
-const inputStyle = "w-full border border-primary-container bg-surface px-space-sm py-space-xs";
+import { FIELD_STYLE } from "@/lib/styles";
+
+const LABEL = "flex flex-col gap-space-xs font-label-md text-label-md text-on-surface";
+// The browser's own "choose file" button, as one of the pills.
+const FILE = "w-full rounded-field bg-surface-container p-space-sm font-body-sm text-body-sm font-normal text-on-surface-variant transition-colors duration-200 file:mr-space-sm file:rounded-full file:border-0 file:bg-on-surface file:px-space-md file:py-space-sm file:font-label-md file:text-label-md file:text-inverse-on-surface hover:bg-surface-container-high disabled:opacity-60";
 export type PhotoSelection = { file: File | null; alt: string };
 
 export function photoSelectionError(file: File, alt: string): string | undefined {
@@ -35,14 +39,14 @@ export function PhotoFields({ value, onChange, disabled }: {
 }) {
   return (
     <>
-      <label className="flex flex-col gap-space-xs">
+      <label className={LABEL}>
         Foto (JPEG, PNG o WebP, hasta 4 MiB)
-        <input className={inputStyle} type="file" accept={IMAGE_TYPES.join(",")} disabled={disabled}
+        <input className={FILE} type="file" accept={IMAGE_TYPES.join(",")} disabled={disabled}
           onChange={event => onChange({ ...value, file: event.target.files?.[0] ?? null })} />
       </label>
-      <label className="flex flex-col gap-space-xs">
+      <label className={LABEL}>
         Texto alternativo
-        <input className={inputStyle} value={value.alt} maxLength={200} disabled={disabled}
+        <input className={`${FIELD_STYLE} font-normal`} value={value.alt} maxLength={200} disabled={disabled}
           onChange={event => onChange({ ...value, alt: event.target.value })}
           placeholder="Describí qué se ve en la foto" />
       </label>

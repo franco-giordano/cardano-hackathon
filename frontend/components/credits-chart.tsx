@@ -90,14 +90,14 @@ export function CreditsChart({ days, now }: { days: DailyCredits[]; now: number 
 
   return (
     <figure className="flex flex-col gap-space-xs">
-      <figcaption className="font-label-md text-label-md text-primary-container">
+      <figcaption className="font-label-md text-label-md text-on-surface-variant">
         Créditos habilitados al final de cada día
       </figcaption>
       <p aria-live="polite" className="flex items-baseline justify-between gap-space-sm font-body-sm text-body-sm">
         <span className="text-on-surface-variant">
           {index === today ? "Al final de hoy" : `Al final del ${formatDay(days[index].from)}`}
         </span>
-        <strong className="font-label-lg text-label-lg text-primary">
+        <strong key={index} className="animate-tick font-label-lg text-label-lg text-on-surface tabular-nums">
           {formatCredits(days[index].credits, DECIMALS)} créditos
         </strong>
       </p>
@@ -108,7 +108,7 @@ export function CreditsChart({ days, now }: { days: DailyCredits[]; now: number 
           role="group"
           tabIndex={0}
           aria-label={`Créditos habilitados al final de cada día, del ${formatDay(days[0].from)} al ${formatDay(days[last].from)}. Las flechas izquierda y derecha recorren los días.`}
-          className="block max-w-full touch-pan-y select-none"
+          className="block max-w-full cursor-crosshair touch-pan-y rounded-field select-none"
           onPointerMove={point}
           onPointerDown={point}
           onPointerLeave={() => setSelected(null)}
@@ -126,9 +126,10 @@ export function CreditsChart({ days, now }: { days: DailyCredits[]; now: number 
             </g>
           ))}
 
-          <path d={`${line} V ${base} H ${x(0)} Z`} className="fill-primary-container/10" />
-          <path d={line} fill="none" strokeWidth={2} strokeLinejoin="round" strokeLinecap="round"
-            className="stroke-primary-container" />
+          <path d={`${line} V ${base} H ${x(0)} Z`} className="animate-fade-in fill-primary/10" />
+          {/* Its length counts as 1, so the dash that draws it in needs no measuring. */}
+          <path d={line} fill="none" strokeWidth={2.5} strokeLinejoin="round" strokeLinecap="round"
+            pathLength={1} strokeDasharray={1} className="animate-draw stroke-primary" />
 
           {today >= 0 && (
             <g>
@@ -145,8 +146,8 @@ export function CreditsChart({ days, now }: { days: DailyCredits[]; now: number 
             <line x1={x(index)} x2={x(index)} y1={MARGIN.top} y2={base}
               strokeWidth={1} className="stroke-outline" />
           )}
-          <circle cx={x(index)} cy={y(values[index])} r={4} strokeWidth={2}
-            className="fill-primary-container stroke-surface-container-lowest" />
+          <circle cx={x(index)} cy={y(values[index])} r={5} strokeWidth={2.5}
+            className="fill-primary stroke-surface-container-lowest" />
 
           {labeledDays(days.length, step).map((i) => (
             <text key={i} y={height - 6} className="fill-on-surface-variant text-[11px] tabular-nums"
