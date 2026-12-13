@@ -29,16 +29,45 @@ function localSupabase() {
   }
 }
 
-let supabase = localSupabase();
-if (!supabase) {
-  console.log("Starting the local Supabase stack. The first start downloads its images and takes a few minutes.");
+/**
+ * True when the stack's file storage answers. `supabase status` reports a
+ * stack as running even when one of its services is stopped, and without
+ * storage the import fails on the first photo with "name resolution failed".
+ */
+async function storageAnswers({ API_URL }) {
+  try {
+    const response = await fetch(new URL("storage/v1/status", API_URL.replace(/\/?$/, "/")), { signal: AbortSignal.timeout(5000) });
+    return response.ok;
+  } catch {
+    return false;
+  }
+}
+
+function start() {
   if (spawnSync("supabase", ["start"], { stdio: "inherit" }).status !== 0) {
     console.error("Supabase did not start. It runs on Docker: check that Docker is running.");
     process.exit(1);
   }
-  supabase = localSupabase();
-  if (!supabase) {
+  const started = localSupabase();
+  if (!started) {
     console.error("Supabase started but did not report its API URL and secret key.");
+    process.exit(1);
+  }
+  return started;
+}
+
+let supabase = localSupabase();
+if (!supabase) {
+  console.log("Starting the local Supabase stack. The first start downloads its images and takes a few minutes.");
+  supabase = start();
+}
+if (!await storageAnswers(supabase)) {
+  // Stopping keeps the data: it is backed up to a Docker volume and restored.
+  console.log("The local Supabase stack is running without its file storage. Restarting it.");
+  spawnSync("supabase", ["stop"], { stdio: "inherit" });
+  supabase = start();
+  if (!await storageAnswers(supabase)) {
+    console.error("Supabase's file storage is still not answering. See why with `docker logs supabase_storage_frontend`.");
     process.exit(1);
   }
 }

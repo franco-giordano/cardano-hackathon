@@ -110,8 +110,25 @@ async function main() {
   if (summary.rejected) process.exitCode = 1;
 }
 
+/**
+ * What went wrong, safe to print. Provider and database errors can carry the
+ * request and its credentials, so every configured secret is cut out of the
+ * text, and so is anything after a URL's host.
+ */
+function describe(error: unknown): string {
+  if (error instanceof StorageUnavailable) return error.message;
+  const { name = "Error", code, message = "" } = error as { name?: string; code?: unknown; message?: string };
+  let text = message;
+  for (const secret of ["SUPABASE_SECRET_KEY", "DEMETER_API_KEY", "PLATFORM_MNEMONIC"]) {
+    const value = process.env[secret]?.trim();
+    if (value) text = text.split(value).join(`<${secret}>`);
+  }
+  text = text.replace(/(https?:\/\/)[^\s/]*@/g, "$1").replace(/(https?:\/\/[^\s/?#]+)[^\s]*/g, "$1/…");
+  const kind = typeof code === "string" || typeof code === "number" ? `${name} ${code}` : name;
+  return `The storage command could not complete (${kind}${text ? `: ${text.split("\n")[0].slice(0, 300)}` : ""}).`;
+}
+
 main().catch(error => {
-  // Provider and database errors can contain request data and credentials.
-  console.error(error instanceof StorageUnavailable ? error.message : "The storage command could not complete.");
+  console.error(describe(error));
   process.exitCode = 1;
 });
