@@ -12,14 +12,14 @@ import { sendDraft } from "../submission";
 import { storageConfig } from "./config";
 import { importCampaigns } from "./import-campaigns";
 import { supabase } from "./supabase";
-import { change, normalize, StorageConflict, StorageUnavailable, type AdelantoStorage, type CampaignStore, type Draft, type Publication } from "./types";
+import { change, normalize, StorageConflict, StorageUnavailable, type YapaStorage, type CampaignStore, type Draft, type Publication } from "./types";
 
 const ref = { txHash: "a".repeat(64), outputIndex: 0 };
 const settings = { seedUtxo: ref, authKeyHash: "b".repeat(56), applyDelay: 60_000 };
 const deployment = { campaignSettings: settings, registry: settings, merchantSeed: ref };
 const campaign = normalize("cafe-lo-de-marta", deployment);
 
-async function contracts(storeFor: (chain: string) => AdelantoStorage) {
+async function contracts(storeFor: (chain: string) => YapaStorage) {
   const prefix = Date.now().toString();
   const chain = `devnet-${prefix}`;
   const store = storeFor(chain);
@@ -213,7 +213,7 @@ test("public API roles cannot read storage tables", { skip: !url }, async () => 
 });
 
 test("import validates both file formats, preserves backups and reports conflicts", async t => {
-  const source = await mkdtemp(join(tmpdir(), "adelanto-campaigns-"));
+  const source = await mkdtemp(join(tmpdir(), "yapa-campaigns-"));
   t.after(() => rm(source, { recursive: true, force: true }));
   const records = new Map<string, Publication>();
   const store: CampaignStore = {

@@ -8,7 +8,7 @@ import { creditsFor, merchantPayout, protocolFee } from "cardano-hackathon-off-c
 import { FEE_BPS } from "@/lib/campaigns";
 import { MAX_CAMPAIGN_IMAGES } from "@/lib/campaign-media";
 import { parseAmount, formatThousands, formatPercent } from "@/lib/format";
-import { adelantoApi, adaToLovelace, formatAda, formatCredits } from "@/lib/adelanto-live";
+import { yapaApi, adaToLovelace, formatAda, formatCredits } from "@/lib/yapa-live";
 import {
   reaches,
   MIN_EXTRA_BPS,
@@ -169,7 +169,7 @@ export function CampaignForm({
     setBusy(true);
     try {
       if (!network || await wallet.getNetworkId() !== network.networkId) {
-        throw new Error("Seleccioná la red de Adelanto en tu billetera y volvé a conectar.");
+        throw new Error("Seleccioná la red de Yapa en tu billetera y volvé a conectar.");
       }
       if (await wallet.getChangeAddress() !== address) {
         throw new Error("Cambiaste de cuenta. Volvé a conectar tu billetera.");
@@ -186,7 +186,7 @@ export function CampaignForm({
       const snapshot = JSON.stringify(fields);
       if (attempted.current?.fields !== snapshot) attempted.current = { fields: snapshot, id: crypto.randomUUID() };
       const input = { ...fields, operation: "request-opening", id: attempted.current.id };
-      const { expires, message } = await adelantoApi<{ expires: number; message: string }>("", input);
+      const { expires, message } = await yapaApi<{ expires: number; message: string }>("", input);
       setProgress("Confirmá la solicitud en tu billetera…");
       const proof = await wallet.signData(message, address);
       const signed = { ...input, expires, proof };
@@ -195,7 +195,7 @@ export function CampaignForm({
         await sendPhotoEdit(signed, file);
       }
       setProgress(undefined);
-      const { id } = await adelantoApi<{ id: string }>("", signed);
+      const { id } = await yapaApi<{ id: string }>("", signed);
       router.replace(`/comercio/crear?solicitud=${id}`);
     } catch (error) {
       const failure = error as { message?: string; info?: string; code?: number };
@@ -362,7 +362,7 @@ export function CampaignForm({
               Vos recibís {formatAda(merchantPayout(targetLovelace, FEE_BPS))} si recaudás toda la meta
             </span>
             <span>
-              Adelanto cobra {formatPercent(FEE_BPS)} % al liquidar la campaña ({formatAda(fee)} sobre la meta)
+              Yapa cobra {formatPercent(FEE_BPS)} % al liquidar la campaña ({formatAda(fee)} sobre la meta)
             </span>
             <span>Tenés {days} días para juntarla</span>
           </div>
@@ -374,7 +374,7 @@ export function CampaignForm({
           </button>
           {progress && <p role="status">{progress}</p>}
           <p className="font-body-sm text-body-sm text-on-surface-variant">
-            La campaña queda pendiente hasta que Adelanto la apruebe y firmes la apertura.
+            La campaña queda pendiente hasta que Yapa la apruebe y firmes la apertura.
           </p>
           {error && <p role="alert">{error}</p>}
         </div>

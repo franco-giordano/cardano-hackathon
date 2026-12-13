@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 
-import { formatAda, formatCredits, parseUnits, scheduleLength, vestedBy } from "./adelanto-live.ts";
+import { formatAda, formatCredits, parseUnits, scheduleLength, vestedBy } from "./yapa-live.ts";
 
 test("parses contributions with Argentine separators without rounding lovelace", () => {
   assert.equal(parseUnits(" 1.234,500001 "), 1_234_500_001n);

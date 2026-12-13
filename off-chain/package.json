@@ -1,7 +1,7 @@
 {
   "name": "cardano-hackathon-off-chain",
   "version": "0.0.0",
-  "description": "Adelanto transaction builders and CLI for Cardano",
+  "description": "Yapa transaction builders and CLI for Cardano",
   "type": "module",
   "main": "./dist/index.js",
   "module": "./dist/index.js",
@@ -34,8 +34,8 @@
     "typecheck": "tsc --noEmit",
     "pretest": "npm run bundle-blueprint",
     "test": "vitest run",
-    "preadelanto": "npm run bundle-blueprint",
-    "adelanto": "tsx src/adelanto-cli.ts"
+    "preyapa": "npm run bundle-blueprint",
+    "yapa": "tsx src/yapa-cli.ts"
   },
   "dependencies": {
     "@contracts-library/meshjs": "0.2.0",

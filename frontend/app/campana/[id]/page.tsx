@@ -11,7 +11,7 @@ import { TransactionStatus, useChainCampaigns, useTransaction } from "@/componen
 import { Header, Page } from "@/components/header";
 import { YourContribution } from "@/components/your-contribution";
 import { PurchaseVoucher } from "@/components/purchase-voucher";
-import { scheduleLength, formatAda, formatDateTime, type ChainCampaign } from "@/lib/adelanto-live";
+import { scheduleLength, formatAda, formatDateTime, type ChainCampaign } from "@/lib/yapa-live";
 import { BUTTON_STYLE } from "@/lib/styles";
 import { formatPercent } from "@/lib/format";
 

@@ -1,7 +1,7 @@
-# Adelanto product and technical design
+# Yapa product and technical design
 
 This document describes the approved product direction. The [protocol
-specification](adelanto.md) defines the behavior enforced by the campaign
+specification](yapa.md) defines the behavior enforced by the campaign
 validator.
 
 ## How it works
@@ -12,7 +12,7 @@ in one payment. Customers can use all of their credit over time at the shop
 they backed.
 
 Suppose Marta's café sets a target of 1,000 ADA and raises 800 ADA. The campaign
-settles normally. With an illustrative fee of 4%, Adelanto receives 32 ADA and
+settles normally. With an illustrative fee of 4%, Yapa receives 32 ADA and
 Marta receives 768 ADA in one payment. Anyone who contributed 100 ADA with a
 20% bonus earns 120 ADA in spending credit. If it vests over 30 days, the
 buyer can claim 20 on day 5 and another 40 on day 15. If they wait until day
@@ -29,7 +29,7 @@ by helping customers discover offers and complete the exchange in the app.
 
 ## Merchant review and cancellation
 
-Adelanto reviews merchants before approving campaigns. The assessment combines
+Yapa reviews merchants before approving campaigns. The assessment combines
 reviews and platform checks. It can reject merchants or constrain the campaign
 terms, including the maximum raise, credit schedule and allowed bonus. Customers
 see the final terms before contributing. Reputation changes inform future
@@ -43,7 +43,7 @@ campaign can accept any number of contributions. Settlement and cancellation
 only update the campaign state, and receipt processing happens individually. Raising less than the target is a normal outcome and does not
 cause refunds. Once the merchant has been paid, the campaign has no refund
 reserve. If the merchant can no longer honor credits, customers bear that loss.
-Adelanto can remove marketplace listings and reject new campaigns from that
+Yapa can remove marketplace listings and reject new campaigns from that
 merchant.
 
 ## Product surfaces

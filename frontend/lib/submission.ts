@@ -1,4 +1,4 @@
-import { StorageConflict, type AdelantoStorage, type Draft } from "./storage/types";
+import { StorageConflict, type YapaStorage, type Draft } from "./storage/types";
 
 type Lookup = "included" | "failed" | "missing" | "unknown";
 // Give the original request time to complete before another instance may send.
@@ -8,7 +8,7 @@ export const submitTimeout = 8_000;
 export async function sendDraft({
   storage, draft, now, recovering, lookup, send,
 }: {
-  storage: AdelantoStorage;
+  storage: YapaStorage;
   draft: Draft;
   now: number;
   recovering: boolean;

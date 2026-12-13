@@ -187,7 +187,7 @@ INDEXER_URL="$API_URL" node integration.test.mjs
 
 # Run the off-chain suite against the ephemeral devnet when present.
 if [ -f ../off-chain/Justfile ]; then
-  echo "Running Adelanto integration tests against the devnet ..."
+  echo "Running Yapa integration tests against the devnet ..."
   INDEXER_URL="$API_URL" YACI_ADMIN_URL="http://localhost:10000" \
     just -f ../off-chain/Justfile test
 fi

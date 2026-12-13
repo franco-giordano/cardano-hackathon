@@ -1,4 +1,4 @@
-# Adelanto frontend
+# Yapa frontend
 
 Next.js and MeshJS. The web app reads campaign state, receipts and balances
 from Cardano. Next.js prepares transactions with the off-chain library, the
@@ -31,7 +31,7 @@ just -f frontend/Justfile seed
 just frontend
 ```
 
-Open [Adelanto](http://localhost:3000) and connect **Yaci DevKit**. If you
+Open [Yapa](http://localhost:3000) and connect **Yaci DevKit**. If you
 need funds, open the [devnet wallet](http://localhost:10000/wallet) and top up
 test ADA in two operations, for example 100 ADA and 10 ADA. That gives you
 separate UTxOs to pay with and to leave as collateral. The CIP-30 SDK bundled
@@ -104,7 +104,7 @@ public catalog after the opening transaction is confirmed.
 
 Run the approval CLI against the same Supabase project and Cardano network
 as the site. Configure the funded `PLATFORM_MNEMONIC` in the CLI environment
-and use the JSON from `adelanto settings-init` for that platform and chain.
+and use the JSON from `yapa settings-init` for that platform and chain.
 From the repository root:
 
 ```sh
@@ -174,8 +174,8 @@ off-chain CLI. From the repository root:
 
 ```sh
 just build-on-chain
-CARDANO_NETWORK=preprod INDEXER_URL='' just -f off-chain/Justfile adelanto \
-  seed-preprod ../frontend/seed/campaigns.json ../frontend/.adelanto/preprod
+CARDANO_NETWORK=preprod INDEXER_URL='' just -f off-chain/Justfile yapa \
+  seed-preprod ../frontend/seed/campaigns.json ../frontend/.yapa/preprod
 ```
 
 Configure the hosted app and the importer with `SUPABASE_URL` and
@@ -187,7 +187,7 @@ just -f frontend/Justfile seed-preprod --dry-run
 just -f frontend/Justfile seed-preprod
 ```
 
-The files in `frontend/.adelanto/preprod/` are recovery records for the
+The files in `frontend/.yapa/preprod/` are recovery records for the
 seeder and inputs for the importer. The hosted app reads its catalogue
 from Supabase. To import just one campaign, use
 `just -f frontend/Justfile import-campaign cafe-lo-de-marta`.
@@ -218,7 +218,7 @@ migrations as immutable and make fixes in new migrations. Keep real campaign
 records out of migrations and perform imports explicitly.
 
 Use the native [Supabase GitHub integration](https://supabase.com/docs/guides/deployment/branching/github-integration)
-on the Adelanto Preprod project with these settings.
+on the Yapa Preprod project with these settings.
 
 | Setting | Value |
 | --- | --- |
@@ -265,7 +265,7 @@ the confirmation in storage. Subsequent reads on any frontend instance
 use the new campaign cache key. Preparing and submitting a transaction
 read the current chain directly.
 
-To measure indexer calls, start the server with `ADELANTO_MEASURE=1`.
+To measure indexer calls, start the server with `YAPA_MEASURE=1`.
 
 ## Tasks
 

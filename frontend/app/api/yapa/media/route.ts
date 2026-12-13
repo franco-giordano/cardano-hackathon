@@ -2,7 +2,7 @@ import { createHash, randomUUID } from "node:crypto";
 import { checkSignature } from "cardano-hackathon-off-chain/node";
 import { z } from "zod";
 
-import { AdelantoError, campaignEditContext, openingPhotoContext } from "@/lib/adelanto-server";
+import { YapaError, campaignEditContext, openingPhotoContext } from "@/lib/yapa-server";
 import { normalizeCampaignImage } from "@/lib/campaign-image-server";
 import { campaignEdit, MAX_CAMPAIGN_IMAGES, MAX_IMAGE_BYTES } from "@/lib/campaign-media";
 import { campaignId } from "@/lib/storage/import-campaigns";
@@ -22,14 +22,14 @@ const signedInput = challengeInput.extend({
 });
 
 function message(origin: string, chain: string, input: z.infer<typeof challengeInput>, revision: string | null, expires: number) {
-  return "Adelanto · Editar campaña\n" + JSON.stringify({
+  return "Yapa · Editar campaña\n" + JSON.stringify({
     origin, chain, campaign: input.id, address: input.address, revision, expires, change: input.edit,
   });
 }
 
 async function boundedBody(request: Request, limit: number) {
   if (Number(request.headers.get("content-length")) > limit) {
-    throw new AdelantoError("La solicitud supera el tamaño permitido.", 413);
+    throw new YapaError("La solicitud supera el tamaño permitido.", 413);
   }
   const reader = request.body?.getReader();
   const chunks: Uint8Array[] = [];
@@ -42,7 +42,7 @@ async function boundedBody(request: Request, limit: number) {
         size += value.byteLength;
         if (size > limit) {
           await reader.cancel();
-          throw new AdelantoError("La solicitud supera el tamaño permitido.", 413);
+          throw new YapaError("La solicitud supera el tamaño permitido.", 413);
         }
         chunks.push(value);
       }
@@ -63,7 +63,7 @@ async function respond(action: () => Promise<unknown>) {
   try {
     return Response.json(await action(), { headers: { "Cache-Control": "no-store" } });
   } catch (error) {
-    if (error instanceof AdelantoError) return Response.json({ error: error.message }, { status: error.status });
+    if (error instanceof YapaError) return Response.json({ error: error.message }, { status: error.status });
     if (error instanceof StorageConflict) {
       return Response.json({ error: "La presentación cambió. Actualizá la página y volvé a intentar." }, { status: 409 });
     }
@@ -77,7 +77,7 @@ async function respond(action: () => Promise<unknown>) {
 
 async function imageFrom(file: FormDataEntryValue | null) {
   if (!(file instanceof File) || file.size > MAX_IMAGE_BYTES) {
-    throw new AdelantoError("Elegí una imagen de hasta 4 MiB.", 413);
+    throw new YapaError("Elegí una imagen de hasta 4 MiB.", 413);
   }
   const source = Buffer.from(await file.arrayBuffer());
   const digest = createHash("sha256").update(source).digest("hex");
@@ -86,7 +86,7 @@ async function imageFrom(file: FormDataEntryValue | null) {
 
 function normalize({ source, mime }: Awaited<ReturnType<typeof imageFrom>>) {
   return normalizeCampaignImage(source, mime).catch(() => {
-    throw new AdelantoError("Elegí una imagen JPEG, PNG o WebP estática y válida.");
+    throw new YapaError("Elegí una imagen JPEG, PNG o WebP estática y válida.");
   });
 }
 
@@ -100,11 +100,11 @@ export function POST(request: Request) {
       const expires = Date.now() + challengeLifetime;
       return { revision: gallery.revision, expires, message: message(origin, chain, input, gallery.revision, expires) };
     }
-    if (!type.startsWith("multipart/form-data")) throw new AdelantoError("Solicitud inválida.", 415);
+    if (!type.startsWith("multipart/form-data")) throw new YapaError("Solicitud inválida.", 415);
     const body = await boundedBody(request, MAX_IMAGE_BYTES + 32 * 1024);
-    const data = await body.formData().catch(() => { throw new AdelantoError("Solicitud inválida."); });
+    const data = await body.formData().catch(() => { throw new YapaError("Solicitud inválida."); });
     const payload = data.get("payload");
-    if (typeof payload !== "string" || payload.length > 24_000) throw new AdelantoError("Solicitud inválida.");
+    if (typeof payload !== "string" || payload.length > 24_000) throw new YapaError("Solicitud inválida.");
     const parsed = JSON.parse(payload);
     const file = data.get("image");
     if (parsed?.operation === "request-opening") {
@@ -116,20 +116,20 @@ export function POST(request: Request) {
     const input = signedInput.parse(parsed);
     const now = Date.now();
     if (input.expires <= now || input.expires > now + challengeLifetime) {
-      throw new AdelantoError("La firma venció. Volvé a firmar.", 403);
+      throw new YapaError("La firma venció. Volvé a firmar.", 403);
     }
     const { id, address, revision, edit } = input;
     const { chain, media, gallery } = await campaignEditContext(id, address);
     if (gallery.revision !== revision) throw new StorageConflict();
     const valid = await checkSignature(message(origin, chain, input, revision, input.expires), input.proof, address).catch(() => false);
-    if (!valid || input.expires <= Date.now()) throw new AdelantoError("La firma de la billetera no es válida.", 403);
+    if (!valid || input.expires <= Date.now()) throw new YapaError("La firma de la billetera no es válida.", 403);
 
     const photos = gallery.photos;
     if (edit.kind === "upload") {
-      if (photos.length >= MAX_CAMPAIGN_IMAGES) throw new AdelantoError("La galería admite hasta ocho fotos.");
+      if (photos.length >= MAX_CAMPAIGN_IMAGES) throw new YapaError("La galería admite hasta ocho fotos.");
       const image = await imageFrom(file);
       if (image.digest !== edit.digest) {
-        throw new AdelantoError("La imagen cambió. Volvé a firmar.", 403);
+        throw new YapaError("La imagen cambió. Volvé a firmar.", 403);
       }
       const bytes = await normalize(image);
       const path = `${chain}/${id}/${randomUUID()}.webp`;
@@ -145,7 +145,7 @@ export function POST(request: Request) {
       await media.save(id, revision, photos, edit.fields);
     } else {
       const photo = photos.find(photo => photo.path === edit.path);
-      if (!photo) throw new AdelantoError("La foto ya no está en la galería.", 404);
+      if (!photo) throw new YapaError("La foto ya no está en la galería.", 404);
       const other = photos.filter(item => item !== photo);
       await media.save(id, revision, edit.kind === "cover" ? [photo, ...other] : other);
       if (edit.kind === "remove") await media.remove(photo.path);

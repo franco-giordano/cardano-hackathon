@@ -5,7 +5,7 @@ import Link from "next/link";
 import {
   creditsByDay, describePace, ESTIMATED_DATES_NOTE, formatAda, formatCredits, sumReceipts,
   type ChainCampaign,
-} from "@/lib/adelanto-live";
+} from "@/lib/yapa-live";
 import { BUTTON_STYLE } from "@/lib/styles";
 import { useWallet } from "./wallet-context";
 import { CreditsChart } from "./credits-chart";

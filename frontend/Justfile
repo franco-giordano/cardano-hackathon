@@ -1,4 +1,4 @@
-# Frontend component (Next.js) — the Adelanto product page
+# Frontend component (Next.js) — the Yapa product page
 # Part of cardano-hackathon
 #
 # The page imports the off-chain library as a linked package
@@ -38,7 +38,7 @@ dev: _install
 # again after editing the file: campaigns already open are kept, and only what
 # the web shows about each shop is refreshed.
 seed: _install
-    @just -f ../off-chain/Justfile adelanto demo web ../frontend/seed/campaigns.json ../frontend/.adelanto/devnet
+    @just -f ../off-chain/Justfile yapa demo web ../frontend/seed/campaigns.json ../frontend/.yapa/devnet
     @npm run --silent storage -- seed-devnet
 
 seed-preprod dry_run="": _install

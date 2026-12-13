@@ -8,7 +8,7 @@ import { useWallet } from "@/components/wallet-context";
 import { Header, Page } from "@/components/header";
 import { RedemptionScanner } from "@/components/redemption-scanner";
 import { Tabs } from "@/components/tabs";
-import { readyToSettle, formatAda, formatDateTime, splitCampaigns } from "@/lib/adelanto-live";
+import { readyToSettle, formatAda, formatDateTime, splitCampaigns } from "@/lib/yapa-live";
 import { BUTTON_STYLE, GRID_STYLE, TITLE_STYLE } from "@/lib/styles";
 
 const LISTS = {

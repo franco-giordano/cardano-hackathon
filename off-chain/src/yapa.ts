@@ -15,7 +15,7 @@ import {
   type CampaignTerms, creditFaceValue, creditToken, decodeCampaignSettings, decodeCreditVesting, decodeOffer,
   decodeReceipt, decodeRegistryProposal, decodeState, offerData, paymentTag, receiptData,
   receiptToken, settingsData, spendAction, stateData, stateToken,
-} from "./adelanto-data.js";
+} from "./yapa-data.js";
 import { bundledBlueprint, findValidator, LANGUAGE_VERSION } from "./blueprint.js";
 import { BPS, merchantPayout, protocolFee } from "./math.js";
 import {
@@ -23,11 +23,11 @@ import {
   settingsScriptFor,
 } from "./settings.js";
 
-type AdelantoProvider = IFetcher & ISubmitter;
+type YapaProvider = IFetcher & ISubmitter;
 type AddressAwareWallet = TxWallet & { getUsedAddresses?(): Promise<readonly string[]> };
 
-export type AdelantoConnection = { provider: AdelantoProvider; network: NetworkInput };
-export type AdelantoDeployment = {
+export type YapaConnection = { provider: YapaProvider; network: NetworkInput };
+export type YapaDeployment = {
   campaignSettings: SettingsDeployment;
   registry: SettingsDeployment;
   merchantSeed: TxInput;
@@ -84,21 +84,21 @@ function settingsReference(script: PlutusScript, deployment: SettingsDeployment,
 
 function campaignValidator(title: string, params: Data[]): PlutusScript {
   if (!bundledBlueprint) {
-    throw new Error("Build the on-chain blueprint and rebuild off-chain before using Adelanto");
+    throw new Error("Build the on-chain blueprint and rebuild off-chain before using Yapa");
   }
   const compiled = findValidator(bundledBlueprint, title);
   return { code: applyParamsToScript(compiled, params, "Mesh"), version: LANGUAGE_VERSION };
 }
 
-async function settingsOutput(provider: AdelantoProvider, ref: SettingsRef): Promise<UTxO> {
+async function settingsOutput(provider: YapaProvider, ref: SettingsRef): Promise<UTxO> {
   const utxo = await findSettingsUtxo(provider, ref);
   if (!utxo) throw new Error(`Settings output not found for ${ref.policyId}`);
   return utxo;
 }
 
 /** Create the platform-controlled Settings used by campaigns. */
-export async function launchAdelantoSettings(
-  connection: AdelantoConnection,
+export async function launchYapaSettings(
+  connection: YapaConnection,
   platformWallet: TxWallet,
   settings: Omit<CampaignSettings, "platform">,
   applyDelay: number,
@@ -123,13 +123,13 @@ export async function launchAdelantoSettings(
 }
 
 /** Bootstrap the campaign registry with its first delegate and register the reward credential. */
-export async function prepareAdelantoCampaign(
-  connection: AdelantoConnection,
+export async function prepareYapaCampaign(
+  connection: YapaConnection,
   campaignSettings: SettingsDeployment,
   platformWallet: TxWallet,
   merchantWallet: TxWallet,
   applyDelay: number,
-): Promise<{ built: BuiltTx; campaign: AdelantoCampaign }> {
+): Promise<{ built: BuiltTx; campaign: YapaCampaign }> {
   if (!Number.isSafeInteger(applyDelay) || applyDelay <= 0) throw new Error("Registry delay must be positive");
   const builder = new TxBuilder(connection);
   const [registrySeed, merchantSeed] = await Promise.all([
@@ -145,7 +145,7 @@ export async function prepareAdelantoCampaign(
   if (platform === merchant) throw new Error("The platform and merchant must use distinct payment keys");
 
   const registry = { seedUtxo: registrySeed.input, authKeyHash: platform, applyDelay };
-  const campaign = new AdelantoCampaign(connection, {
+  const campaign = new YapaCampaign(connection, {
     campaignSettings, registry, merchantSeed: merchantSeed.input,
   });
   const parts: PartEntry[] = launchParts({
@@ -165,8 +165,8 @@ export async function prepareAdelantoCampaign(
   return { built: await builder.build(parts, { payer: platformWallet }), campaign };
 }
 
-/** MeshJS builders for the registered Adelanto logic. All builds return unsigned transactions. */
-export class AdelantoCampaign {
+/** MeshJS builders for the registered Yapa logic. All builds return unsigned transactions. */
+export class YapaCampaign {
   readonly policyId: string;
   readonly logicHash: string;
   readonly address: string;
@@ -175,14 +175,14 @@ export class AdelantoCampaign {
   readonly settings: SettingsRef;
 
   private readonly builder: TxBuilder;
-  private readonly provider: AdelantoProvider;
+  private readonly provider: YapaProvider;
   private readonly script: PlutusScript;
   private readonly logic: PlutusScript;
   private readonly networkId: number;
   private readonly stateUnit: string;
   private readonly receiptUnit: string;
 
-  constructor(connection: AdelantoConnection, readonly deployment: AdelantoDeployment) {
+  constructor(connection: YapaConnection, readonly deployment: YapaDeployment) {
     this.builder = new TxBuilder(connection);
     this.provider = connection.provider;
     this.networkId = networkConfig(connection.network).networkId;
@@ -194,7 +194,7 @@ export class AdelantoCampaign {
     const mintScript = campaignValidator("campaign.campaign.mint", registryParams);
     this.policyId = resolveScriptHash(this.script.code, this.script.version);
     if (this.policyId !== resolveScriptHash(mintScript.code, mintScript.version)) {
-      throw new Error("Adelanto mint and spend entries must share the stable policy");
+      throw new Error("Yapa mint and spend entries must share the stable policy");
     }
     this.logic = campaignValidator("campaign.campaign_logic.withdraw", [
       outputRefToData(deployment.merchantSeed), this.settings.policyId, this.settings.tokenName,

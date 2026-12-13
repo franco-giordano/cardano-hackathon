@@ -5,18 +5,18 @@ import { Suspense, useEffect, useState } from "react";
 
 import { TransactionStatus, useTransaction } from "@/components/chain-hooks";
 import { Header, Page } from "@/components/header";
-import { adelantoApi, type AdelantoSignRequest, formatCredits } from "@/lib/adelanto-live";
+import { yapaApi, type YapaSignRequest, formatCredits } from "@/lib/yapa-live";
 import { BUTTON_STYLE, TITLE_STYLE } from "@/lib/styles";
 
 function ConfirmFromRoute() {
   const { id } = useParams<{ id: string }>();
-  const [signRequest, setSignRequest] = useState<AdelantoSignRequest>();
+  const [signRequest, setSignRequest] = useState<YapaSignRequest>();
   const [error, setError] = useState<string>();
   const redemption = useTransaction();
 
   useEffect(() => {
     const controller = new AbortController();
-    adelantoApi<AdelantoSignRequest>(`?draft=${encodeURIComponent(id)}`, undefined, controller.signal)
+    yapaApi<YapaSignRequest>(`?draft=${encodeURIComponent(id)}`, undefined, controller.signal)
       .then(setSignRequest)
       .catch((cause: Error) => {
         if (!controller.signal.aborted) setError(cause.message);

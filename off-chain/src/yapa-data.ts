@@ -7,9 +7,9 @@ import {
 
 import { BPS, creditsFor } from "./math.js";
 
-export const stateToken = stringToHex("ADELANTO_STATE");
-export const receiptToken = stringToHex("ADELANTO_RECEIPT");
-export const creditToken = stringToHex("ADELANTO_CREDIT");
+export const stateToken = stringToHex("YAPA_STATE");
+export const receiptToken = stringToHex("YAPA_RECEIPT");
+export const creditToken = stringToHex("YAPA_CREDIT");
 
 export type CampaignSettings = {
   feeBps: bigint;
@@ -50,7 +50,7 @@ export type CampaignReceipt = { buyer: string; principal: bigint };
 export type CampaignOffer = { seller: string; price: bigint };
 
 // The forwarder exposes opaque Data in CIP-57. These encode the datum and
-// redeemer layout of the registered Adelanto logic version.
+// redeemer layout of the registered Yapa logic version.
 type DatumJson = {
   constructor?: number | bigint;
   fields?: DatumJson[];
@@ -67,24 +67,24 @@ function constructorIndex(data: DatumJson): number {
 
 function fields(data: DatumJson, index: number, length: number): DatumJson[] {
   if (constructorIndex(data) !== index || data.fields?.length !== length) {
-    throw new Error("Unexpected Adelanto datum constructor");
+    throw new Error("Unexpected Yapa datum constructor");
   }
   return data.fields;
 }
 
 function integer(data: DatumJson): bigint {
-  if (data.int === undefined) throw new Error("Expected an integer in the Adelanto datum");
+  if (data.int === undefined) throw new Error("Expected an integer in the Yapa datum");
   return BigInt(data.int);
 }
 
 function safeNumber(data: DatumJson): number {
   const value = Number(integer(data));
-  if (!Number.isSafeInteger(value)) throw new Error("Adelanto datum integer exceeds the safe range");
+  if (!Number.isSafeInteger(value)) throw new Error("Yapa datum integer exceeds the safe range");
   return value;
 }
 
 function bytes(data: DatumJson): string {
-  if (data.bytes === undefined) throw new Error("Expected bytes in the Adelanto datum");
+  if (data.bytes === undefined) throw new Error("Expected bytes in the Yapa datum");
   return data.bytes;
 }
 
@@ -93,7 +93,7 @@ function address(data: DatumJson, networkId: number): string {
 }
 
 function decodeInline(utxo: UTxO): DatumJson {
-  if (!utxo.output.plutusData) throw new Error("Adelanto output has no inline datum");
+  if (!utxo.output.plutusData) throw new Error("Yapa output has no inline datum");
   return deserializeDatum<DatumJson>(utxo.output.plutusData);
 }
 
@@ -156,7 +156,7 @@ export function decodeState(utxo: UTxO, networkId: number): CampaignState {
     case 0: campaignStatus = { kind: "fundraising" }; break;
     case 1: campaignStatus = { kind: "settled", at: safeNumber(fields(status, 1, 1)[0]) }; break;
     case 2: campaignStatus = { kind: "cancelled" }; break;
-    default: throw new Error("Unknown Adelanto campaign status");
+    default: throw new Error("Unknown Yapa campaign status");
   }
   return {
     terms: {
@@ -215,12 +215,12 @@ export function creditFaceValue(principal: bigint, bonusBps: bigint): bigint {
   return creditsFor(principal, { num: BPS + bonusBps, den: BPS });
 }
 
-/** Decode the single-credit, buyer-owned vesting outputs Adelanto creates. */
+/** Decode the single-credit, buyer-owned vesting outputs Yapa creates. */
 export function decodeCreditVesting(utxo: UTxO, policyId: string): VestingDatum {
   const [beneficiary, locker, bundle, start, end, recovery] = fields(decodeInline(utxo), 0, 6);
   const buyer = bytes(fields(beneficiary, 0, 1)[0]);
   if (!/^[0-9a-f]{56}$/.test(buyer) || bytes(fields(locker, 0, 1)[0]) !== buyer || bundle.list?.length !== 1) {
-    throw new Error("Unexpected Adelanto vesting beneficiary or bundle");
+    throw new Error("Unexpected Yapa vesting beneficiary or bundle");
   }
   const [policy, name, quantity] = fields(bundle.list[0], 0, 3);
   const total = integer(quantity);
@@ -230,7 +230,7 @@ export function decodeCreditVesting(utxo: UTxO, policyId: string): VestingDatum 
   if (
     bytes(policy) !== policyId || bytes(name) !== creditToken || total <= 0n ||
     startTime >= endTime || recoveryTime !== endTime + 1
-  ) throw new Error("Unexpected Adelanto vesting asset or schedule");
+  ) throw new Error("Unexpected Yapa vesting asset or schedule");
   const key = { kind: "key" as const, hash: buyer };
   return {
     beneficiary: key, locker: key,

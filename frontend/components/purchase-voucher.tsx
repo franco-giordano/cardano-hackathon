@@ -6,7 +6,7 @@ import { creditsFor } from "cardano-hackathon-off-chain/math";
 import {
   adaToLovelace, describePace, scheduleLength, ESTIMATED_DATES_NOTE, parseUnits, formatAda, formatCredits,
   type ChainCampaign,
-} from "@/lib/adelanto-live";
+} from "@/lib/yapa-live";
 import { formatPercent } from "@/lib/format";
 import { TransactionStatus, useTransaction } from "./chain-hooks";
 

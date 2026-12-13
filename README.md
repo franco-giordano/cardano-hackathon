@@ -1,6 +1,6 @@
-# Adelanto
+# Yapa
 
-Adelanto helps local shops fund a project by pre-selling credits customers can
+Yapa helps local shops fund a project by pre-selling credits customers can
 redeem at the shop. Customers contribute ADA to an on-chain escrow. When the
 campaign ends, settlement pays the shop after the platform fee and starts the
 vesting schedule. Activating a receipt pays any vested credits to the buyer and
@@ -11,7 +11,7 @@ and receipt deposits through individual refunds.
 The project was scaffolded with [cardano-init](https://github.com/input-output-hk/cardano-init)
 and uses [ContractsLibrary](https://github.com/input-output-hk/contracts-library)
 for campaign settings, the version registry, and linear vesting. See the
-[protocol specification](spec/adelanto.md) and the [web app guide](frontend/README.md).
+[protocol specification](spec/yapa.md) and the [web app guide](frontend/README.md).
 
 ## Team Penglins
 
@@ -20,10 +20,24 @@ for campaign settings, the version registry, and linear vesting. See the
 
 ## Preprod demo
 
+Open the [Yapa demo](https://yapa-hackathon.vercel.app) on Cardano Preprod.
+
 The Preprod catalogue uses the example shops in
 [`frontend/seed/campaigns.json`](frontend/seed/campaigns.json). The seed opens
 real campaigns and submits the sample contributions on Cardano Preprod.
 Their deployment references and shop descriptions are published in Supabase.
+
+Each campaign has its own minting policy ID and script address on Preprod.
+The address links open the full address in Cardanoscan.
+
+| Campaign | Minting policy ID | Script address |
+| --- | --- | --- |
+| Café Lo de Marta | `47b1037d8d54fd59b2b4dbd40c599fe34411173abe5920709143b0a6` | [`addr_test1wprmzqma3…fsc6jnam`](https://preprod.cardanoscan.io/address/addr_test1wprmzqma34206kdjkndagrzenl35gygh82l9jgrsj9pmpfsc6jnam) |
+| Panadería La Espiga | `9bcd664129540335b1a8ae6c0a22561114f0e1ef840b8f403b320cc2` | [`addr_test1wzdu6ejp9…ssc74c9g`](https://preprod.cardanoscan.io/address/addr_test1wzdu6ejp992qxdd34zhxcz3z2cg3fu8pa7zqhr6q8veqessc74c9g) |
+| Gimnasio Barrio Fuerte | `793916cb989b06017a0155c8801119d63560aea4c94468a03f655b93` | [`addr_test1wpunj9ktn…ycn0k7yx`](https://preprod.cardanoscan.io/address/addr_test1wpunj9ktnzdsvqt6q92u3qq3r8tr2c9w5ny5g69q8aj4hycn0k7yx) |
+| Librería El Gato Negro | `d5876af31471c01b5b4bb44e3a2b8111a67634a5bcdba2d9723c4d14` | [`addr_test1wr2cw6hnz…9qp59lxu`](https://preprod.cardanoscan.io/address/addr_test1wr2cw6hnz3cuqx6mfw6yuw3tsyg6va355k7dhgkewg7y69qp59lxu) |
+| Pizzería La Nonna | `e85e31d27d766d656648fced462b1ca496704ae9307897babae5fec6` | [`addr_test1wr59uvwj0…3s7zhk8l`](https://preprod.cardanoscan.io/address/addr_test1wr59uvwj04mx6etxfr7w633trjjfvuz2ayc839a6htjla3s7zhk8l) |
+| Heladería Don Tito | `3ece6199f362ca25067a4bfe1afc54dbe4c37d587ddf70f89fa64f17` | [`addr_test1wqlvucve7…9c74mpv9`](https://preprod.cardanoscan.io/address/addr_test1wqlvucve7d3v5fgx0f9luxhu2nd7fsmatp7a7u8cn7ny79c74mpv9) |
 
 Follow the [Preprod seed and import instructions](frontend/README.md#import-preprod-campaigns).
 The [storage guide](frontend/README.md#storage) covers the Supabase credentials and image migration.
@@ -39,7 +53,7 @@ cardano-hackathon/
 ├── on-chain/                   # Aiken
 ├── off-chain/                  # MeshJS (TypeScript)
 ├── infra/                      # Cardano Node API (cardano-up)
-├── frontend/                   # Adelanto web app (Next.js)
+├── frontend/                   # Yapa web app (Next.js)
 ├── devnet/                     # Yaci DevKit (TypeScript)
 ├── blueprint/                  # CIP-57 Plutus blueprint (drop or build plutus.json here)
 ├── spec/                       # Protocol specification (plain Markdown)
@@ -78,7 +92,7 @@ just build-off-chain
 just test-off-chain
 ```
 
-For the Adelanto campaign CLI and a local end-to-end run, see the [off-chain guide](off-chain/README.md).
+For the Yapa campaign CLI and a local end-to-end run, see the [off-chain guide](off-chain/README.md).
 
 ## Continuous integration
 

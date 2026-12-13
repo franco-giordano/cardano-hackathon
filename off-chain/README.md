@@ -1,6 +1,6 @@
-# Adelanto CLI
+# Yapa CLI
 
-The CLI reads and submits Adelanto transactions through MeshJS. It uses the
+The CLI reads and submits Yapa transactions through MeshJS. It uses the
 CIP-57 blueprint built from the Aiken contracts and queries the configured
 indexer for live campaign state, receipts, vesting outputs, offers and credit
 balances.
@@ -17,8 +17,8 @@ just -f devnet/Justfile dev
 In another terminal, run either flow:
 
 ```sh
-just -f off-chain/Justfile adelanto demo settle
-just -f off-chain/Justfile adelanto demo cancel
+just -f off-chain/Justfile yapa demo settle
+just -f off-chain/Justfile yapa demo cancel
 ```
 
 Each run generates distinct platform, merchant and buyer wallets and funds
@@ -29,12 +29,12 @@ merchant, activates the receipt partway through the schedule to receive the
 vested credits, and redeems some of those credits. The
 cancellation flow returns the buyer's principal and receipt deposit.
 
-`adelanto demo web <seed.json> <folder>` opens the campaigns listed in a seed
+`yapa demo web <seed.json> <folder>` opens the campaigns listed in a seed
 file and writes one `<id>.json` per campaign into the folder, for a web app
 to read. Seed terms accept `vestingDurationSeconds` and `vestingDelaySeconds`.
 Existing seeds derive their duration from `installments × intervalSeconds`
 with zero delay. The web app's own `seed` task runs this command.
-On Preprod, use `adelanto seed-preprod <seed.json> <folder>` with the configured
+On Preprod, use `yapa seed-preprod <seed.json> <folder>` with the configured
 platform, merchant and buyer wallets. This records the deployment before
 opening each campaign so a retry can continue from the same registry. It
 tops up the campaign's raised amount to the seed value if it is below it.
@@ -53,18 +53,18 @@ The local wallet command can fund each address through Yaci's faucet. Give
 each wallet at least two ADA UTxOs so it can pay and provide collateral.
 
 ```sh
-just -f off-chain/Justfile adelanto wallet platform 100
-just -f off-chain/Justfile adelanto wallet platform 10
-just -f off-chain/Justfile adelanto wallet merchant 100
-just -f off-chain/Justfile adelanto wallet merchant 10
-just -f off-chain/Justfile adelanto wallet buyer 100
-just -f off-chain/Justfile adelanto wallet buyer 10
+just -f off-chain/Justfile yapa wallet platform 100
+just -f off-chain/Justfile yapa wallet platform 10
+just -f off-chain/Justfile yapa wallet merchant 100
+just -f off-chain/Justfile yapa wallet merchant 10
+just -f off-chain/Justfile yapa wallet buyer 100
+just -f off-chain/Justfile yapa wallet buyer 10
 
-just -f off-chain/Justfile adelanto settings-init /tmp/adelanto-settings.json 400 5000
-just -f off-chain/Justfile adelanto prepare /tmp/adelanto-settings.json /tmp/adelanto-campaign.json
-just -f off-chain/Justfile adelanto open /tmp/adelanto-campaign.json '<future UTC ISO timestamp>' 100000000 2500 120 0
-just -f off-chain/Justfile adelanto contribute /tmp/adelanto-campaign.json 20000000
-just -f off-chain/Justfile adelanto show /tmp/adelanto-campaign.json
+just -f off-chain/Justfile yapa settings-init /tmp/yapa-settings.json 400 5000
+just -f off-chain/Justfile yapa prepare /tmp/yapa-settings.json /tmp/yapa-campaign.json
+just -f off-chain/Justfile yapa open /tmp/yapa-campaign.json '<future UTC ISO timestamp>' 100000000 2500 120 0
+just -f off-chain/Justfile yapa contribute /tmp/yapa-campaign.json 20000000
+just -f off-chain/Justfile yapa show /tmp/yapa-campaign.json
 ```
 
 The opening example vests credits over 120 seconds with zero start delay.
@@ -78,17 +78,17 @@ It accepts a payment address to filter receipts and vesting outputs and show
 that wallet's issued balance.
 
 ```sh
-just -f off-chain/Justfile adelanto settle /tmp/adelanto-campaign.json
-just -f off-chain/Justfile adelanto show /tmp/adelanto-campaign.json '<buyer address>'
-just -f off-chain/Justfile adelanto activate /tmp/adelanto-campaign.json '<receipt txhash#index>'
-just -f off-chain/Justfile adelanto claim /tmp/adelanto-campaign.json '<vesting txhash#index>'
+just -f off-chain/Justfile yapa settle /tmp/yapa-campaign.json
+just -f off-chain/Justfile yapa show /tmp/yapa-campaign.json '<buyer address>'
+just -f off-chain/Justfile yapa activate /tmp/yapa-campaign.json '<receipt txhash#index>'
+just -f off-chain/Justfile yapa claim /tmp/yapa-campaign.json '<vesting txhash#index>'
 ```
 
 Use the current vesting `ref` from `show`. After a partial claim, `show`
 returns the new reference for the remaining balance. A buyer can also wait
 until the full balance has vested and receive it in a single activation. Use `cancel`
 before settlement, then use `refund <campaign.json> <receipt txhash#index>`
-to return each buyer’s principal and deposit. See `adelanto --help` for redemption,
+to return each buyer’s principal and deposit. See `yapa --help` for redemption,
 transfers and marketplace commands. Amounts are in lovelace and atomic credit
 units. For a tagged payment below the ledger's minimum output value, the
 transaction payer covers the difference in ADA. Deployment files hold public
@@ -115,12 +115,12 @@ a seeded campaign in Preprod.
 just build-on-chain
 export CARDANO_NETWORK=preprod
 export INDEXER_URL=''
-campaign=../frontend/.adelanto/preprod/cafe-lo-de-marta.json
+campaign=../frontend/.yapa/preprod/cafe-lo-de-marta.json
 
-just -f off-chain/Justfile adelanto upgrade-status "$campaign"
-just -f off-chain/Justfile adelanto upgrade-propose "$campaign" --dry-run
-just -f off-chain/Justfile adelanto upgrade-propose "$campaign"
-just -f off-chain/Justfile adelanto upgrade-status "$campaign"
+just -f off-chain/Justfile yapa upgrade-status "$campaign"
+just -f off-chain/Justfile yapa upgrade-propose "$campaign" --dry-run
+just -f off-chain/Justfile yapa upgrade-propose "$campaign"
+just -f off-chain/Justfile yapa upgrade-status "$campaign"
 ```
 
 The proposal registers the compiled logic's reward credential if needed and
@@ -130,8 +130,8 @@ logic uses the existing credential. Once the chain reaches the reported
 `compiled`.
 
 ```sh
-just -f off-chain/Justfile adelanto upgrade-apply "$campaign"
-just -f off-chain/Justfile adelanto upgrade-status "$campaign"
+just -f off-chain/Justfile yapa upgrade-apply "$campaign"
+just -f off-chain/Justfile yapa upgrade-status "$campaign"
 ```
 
 A dry run builds the transaction without signing or submitting it.

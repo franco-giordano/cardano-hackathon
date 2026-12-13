@@ -2,7 +2,7 @@
 
 import { useEffect, useRef, useState } from "react";
 
-import { formatCredits, formatDay, type DailyCredits } from "@/lib/adelanto-live";
+import { formatCredits, formatDay, type DailyCredits } from "@/lib/yapa-live";
 
 const MARGIN = { left: 38, right: 10, top: 18, bottom: 22 };
 const UNIT = 1_000_000;

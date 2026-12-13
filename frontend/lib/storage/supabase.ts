@@ -4,7 +4,7 @@ import { campaignRequest, type CampaignRequest } from "../campaign-request";
 import { CAMPAIGN_IMAGES_BUCKET, CAMPAIGN_REQUEST_IMAGES_BUCKET, storedPhoto, type StoredPhoto } from "../campaign-media";
 import { createClient } from "@supabase/supabase-js";
 import type { Database, Json, Tables, TablesInsert } from "./database.types";
-import { change, StorageConflict, StorageUnavailable, type AdelantoStorage, type Draft, type Presentation, type Publication, type Submission } from "./types";
+import { change, StorageConflict, StorageUnavailable, type YapaStorage, type Draft, type Presentation, type Publication, type Submission } from "./types";
 
 function check(error: { code: string } | null) {
   if (error) throw new StorageUnavailable("Supabase storage request failed.");
@@ -246,5 +246,5 @@ export function supabase(url: string, secret: string, chain: string) {
         return String(count ?? 0);
       },
     },
-  } satisfies AdelantoStorage & { media: unknown; requests: unknown };
+  } satisfies YapaStorage & { media: unknown; requests: unknown };
 }

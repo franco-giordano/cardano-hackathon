@@ -40,7 +40,7 @@ export function Header({ right }: { right?: React.ReactNode }) {
           className="flex items-center gap-space-sm justify-self-start font-headline-sm text-headline-sm text-primary"
         >
           <Icon name="shop" className="text-primary-container" />
-          <span>Adelanto</span>
+          <span>Yapa</span>
         </Link>
         <div className="flex py-space-sm lg:col-start-3 lg:row-start-1">
           {right ?? <WalletButton />}

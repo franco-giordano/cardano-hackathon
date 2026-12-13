@@ -1,17 +1,17 @@
-import type { AdelantoDeployment, BuiltTx } from "cardano-hackathon-off-chain";
-import type { AdelantoSignRequest, ChainCampaign } from "../adelanto-live";
+import type { YapaDeployment, BuiltTx } from "cardano-hackathon-off-chain";
+import type { YapaSignRequest, ChainCampaign } from "../yapa-live";
 import { findCampaign } from "../campaigns";
 import { isDeepStrictEqual } from "node:util";
 import type { StoredPhoto } from "../campaign-media";
 
 export type Presentation = Pick<ChainCampaign, "shop" | "neighborhood" | "purpose"> & { photo: string | null; photoAlt: string };
-export type Publication = { deployment: AdelantoDeployment; presentation: Presentation; openingPhotos?: StoredPhoto[] };
+export type Publication = { deployment: YapaDeployment; presentation: Presentation; openingPhotos?: StoredPhoto[] };
 export type Draft = {
   chain: string;
   id: string;
   expires: number;
   campaign: string;
-  operation: AdelantoSignRequest["operation"];
+  operation: YapaSignRequest["operation"];
   merchant: string;
   amount?: string;
   stage: "payer" | "merchant" | "submitting" | "submitted";
@@ -31,14 +31,14 @@ export type Submission = {
 export class StorageUnavailable extends Error {}
 export class StorageConflict extends Error {}
 
-export function normalize(id: string, value: AdelantoDeployment | PartialPublication): Publication {
+export function normalize(id: string, value: YapaDeployment | PartialPublication): Publication {
   const { deployment, presentation } = "deployment" in value ? value : { deployment: value };
   const { shop, neighborhood, purpose, photo, photoAlt } = presentation ?? findCampaign(id) ?? {
     shop: id, neighborhood: "", purpose: "", photo: null, photoAlt: "",
   };
   return { deployment, presentation: { shop, neighborhood, purpose, photo, photoAlt } };
 }
-type PartialPublication = { deployment: AdelantoDeployment; presentation?: Presentation };
+type PartialPublication = { deployment: YapaDeployment; presentation?: Presentation };
 
 export function change(previous: Publication | null, next: Publication) {
   if (!previous) return "created";
@@ -63,7 +63,7 @@ export interface SubmissionStore {
   finish(hash: string, status: Exclude<Submission["status"], "submitting">): Promise<Submission | null>;
   revision(campaign: string): Promise<string>;
 }
-export interface AdelantoStorage {
+export interface YapaStorage {
   campaigns: CampaignStore;
   drafts: DraftStore;
   submissions: SubmissionStore;

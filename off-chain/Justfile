@@ -1,4 +1,4 @@
-# Adelanto transaction library and CLI (MeshJS).
+# Yapa transaction library and CLI (MeshJS).
 
 # Install dependencies only when needed — node_modules is missing, or
 # package.json changed since the last install. Keeps repeat runs fast and quiet
@@ -18,7 +18,7 @@ test: _install
 clean:
     @rm -rf node_modules dist
 
-# Build, sign and submit Adelanto transactions using the configured chain.
+# Build, sign and submit Yapa transactions using the configured chain.
 [positional-arguments]
-adelanto *args: _install
-    @npm run --silent adelanto -- "$@"
+yapa *args: _install
+    @npm run --silent yapa -- "$@"

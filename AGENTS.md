@@ -32,7 +32,7 @@ cardano-hackathon/
 ├── on-chain/                   # Aiken — validators / smart-contract logic (produces the blueprint)
 ├── off-chain/                  # MeshJS — transaction building & submission
 ├── infra/                      # Cardano Node API via cardano-up
-├── frontend/                   # Adelanto web app
+├── frontend/                   # Yapa web app
 ├── devnet/                     # Yaci DevKit — local throwaway chain
 ├── blueprint/                  # CIP-57 Plutus blueprint (plutus.json lands here after on-chain build)
 ├── spec/                       # Protocol specification (plain Markdown, not executed)
@@ -85,7 +85,7 @@ The web app uses the built MeshJS package to read campaigns and prepare transact
 
 ## ContractsLibrary Settings
 
-Adelanto uses separate Settings instances for campaign configuration and the version registry. The Settings scripts ship precompiled in `@contracts-library/meshjs`. The project blueprint contains Adelanto's validators. Keep the Aiken and npm packages pinned and bump them together. See the [protocol specification](spec/adelanto.md) and the [CLI guide](off-chain/README.md).
+Yapa uses separate Settings instances for campaign configuration and the version registry. The Settings scripts ship precompiled in `@contracts-library/meshjs`. The project blueprint contains Yapa's validators. Keep the Aiken and npm packages pinned and bump them together. See the [protocol specification](spec/yapa.md) and the [CLI guide](off-chain/README.md).
 
 ## Cardano knowledge: use cardano-dev-skills
 

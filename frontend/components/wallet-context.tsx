@@ -12,14 +12,14 @@ import {
 } from "react";
 import type { BrowserWallet, Wallet } from "cardano-hackathon-off-chain";
 
-import { adelantoApi, type AdelantoNetwork } from "@/lib/adelanto-live";
+import { yapaApi, type YapaNetwork } from "@/lib/yapa-live";
 
 // Mesh is several megabytes, so it loads only here, after the page is up.
 const loadMesh = () => import("cardano-hackathon-off-chain");
 
 let localWalletLoad: Promise<void> | undefined;
 
-async function loadLocalWallet(network: AdelantoNetwork | null) {
+async function loadLocalWallet(network: YapaNetwork | null) {
   const walletUrl = network?.localWallet;
   if (!walletUrl) return;
   localWalletLoad ??= new Promise<void>((resolve) => {
@@ -40,7 +40,7 @@ async function loadLocalWallet(network: AdelantoNetwork | null) {
 
 // The id of the wallet the person connected last, kept in this browser so a
 // reload brings the connection back without asking again.
-const REMEMBERED_KEY = "adelanto:billetera";
+const REMEMBERED_KEY = "yapa:billetera";
 
 function readRemembered(): string | null {
   try {
@@ -117,7 +117,7 @@ type Context = {
   state: WalletState;
   /** The page just loaded and is bringing back the wallet connected last time. */
   reconnecting: boolean;
-  network: AdelantoNetwork | null;
+  network: YapaNetwork | null;
   connect: (wallet: Wallet) => Promise<void>;
   disconnect: () => void;
 };
@@ -130,7 +130,7 @@ export function WalletProvider({ children }: { children: React.ReactNode }) {
   // The wallet extensions found in this browser; they do not change while the
   // page is open.
   const installed = useRef<Wallet[]>([]);
-  const [network, setNetwork] = useState<AdelantoNetwork | null>(null);
+  const [network, setNetwork] = useState<YapaNetwork | null>(null);
   const hasRemembered = useSyncExternalStore(
     noSubscription,
     () => readRemembered() !== null,
@@ -139,7 +139,7 @@ export function WalletProvider({ children }: { children: React.ReactNode }) {
 
   useEffect(() => {
     let active = true;
-    Promise.all([loadMesh(), adelantoApi<AdelantoNetwork>("?config").catch(() => null)])
+    Promise.all([loadMesh(), yapaApi<YapaNetwork>("?config").catch(() => null)])
       .then(async ([{ BrowserWallet }, configured]) => {
         if (!active) return;
         setNetwork(configured);

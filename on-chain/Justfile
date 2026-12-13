@@ -1,4 +1,4 @@
-# Build and test Adelanto's Aiken validators.
+# Build and test Yapa's Aiken validators.
 
 build:
     @aiken build

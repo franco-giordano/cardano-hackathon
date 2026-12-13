@@ -10,7 +10,7 @@ import { Header, Page } from "@/components/header";
 import { Tabs } from "@/components/tabs";
 import {
   readyToSettle, formatAda, formatDateTime, splitCampaigns, type ChainCampaign,
-} from "@/lib/adelanto-live";
+} from "@/lib/yapa-live";
 import { TITLE_STYLE } from "@/lib/styles";
 import { formatPercent, formatTimeUntil } from "@/lib/format";
 

@@ -41,7 +41,7 @@ jobs:
         working-directory: off-chain
         run: |
           npm run build
-          npm run adelanto -- --help
+          npm run yapa -- --help
 
       - name: Check Aiken formatting
         working-directory: on-chain

@@ -1,4 +1,4 @@
-import type { OpeningTerms } from "./adelanto.js";
+import type { OpeningTerms } from "./yapa.js";
 
 type SeedSchedule =
   | { vestingDurationSeconds: number; vestingDelaySeconds: number }

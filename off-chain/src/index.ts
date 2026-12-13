@@ -1,4 +1,4 @@
-// Browser-safe entry point for Adelanto. Node-only helpers are available at
+// Browser-safe entry point for Yapa. Node-only helpers are available at
 // "cardano-hackathon-off-chain/node" and pure arithmetic at
 // "cardano-hackathon-off-chain/math".
 export * from "./blueprint.js";
@@ -9,7 +9,7 @@ export * from "./settings.js";
 // page uses the same copy of Mesh as the builders it hands the wallet to.
 export { BrowserWallet, MeshWallet, TxBuilder, type BuiltTx, type Wallet } from "@meshsdk/core";
 
-export * from "./adelanto.js";
+export * from "./yapa.js";
 export type {
   CampaignOffer, CampaignReceipt, CampaignSettings, CampaignState, CampaignStatus, CampaignTerms,
-} from "./adelanto-data.js";
+} from "./yapa-data.js";

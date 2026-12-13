@@ -21,7 +21,7 @@ export async function sendPhotoEdit(payload: object, file?: File) {
   const body = new FormData();
   body.set("payload", JSON.stringify(payload));
   if (file) body.set("image", file);
-  const response = await fetch("/api/adelanto/media", { method: "POST", body });
+  const response = await fetch("/api/yapa/media", { method: "POST", body });
   if (!response.ok) {
     const result = await response.json().catch(() => null);
     throw new Error(result?.error ?? (response.status === 413 ? "La imagen supera el tamaño permitido." : "No se pudo guardar la presentación."));

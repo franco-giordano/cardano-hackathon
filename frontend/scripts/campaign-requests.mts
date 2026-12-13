@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { readFile } from "node:fs/promises";
 import {
-  AdelantoCampaign, chainTime, prepareAdelantoCampaign, type SettingsDeployment,
+  YapaCampaign, chainTime, prepareYapaCampaign, type SettingsDeployment,
 } from "cardano-hackathon-off-chain";
 import {
   createProvider, resolveNetwork, waitForTx, walletFromMnemonic, type CardanoConnectionEnv,
@@ -53,11 +53,11 @@ export async function campaignRequests(env: CardanoConnectionEnv, args: string[]
   const deployment = previous?.publication?.deployment;
   const canReuse = deployment && utxos.some(({ input }) =>
     input.txHash === deployment.merchantSeed.txHash && input.outputIndex === deployment.merchantSeed.outputIndex);
-  let campaign: AdelantoCampaign;
+  let campaign: YapaCampaign;
   if (canReuse) {
-    campaign = new AdelantoCampaign(connection, deployment);
+    campaign = new YapaCampaign(connection, deployment);
   } else {
-    const prepared = await prepareAdelantoCampaign(connection, settings, platform, merchant, 60_000);
+    const prepared = await prepareYapaCampaign(connection, settings, platform, merchant, 60_000);
     campaign = prepared.campaign;
     await prepared.built.sign();
     await prepared.built.submit();

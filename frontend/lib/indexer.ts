@@ -8,8 +8,8 @@ export function indexerCallCount(): number {
   return calls;
 }
 
-/** True when `ADELANTO_MEASURE=1` asks the server to log every request it sends to the indexer. */
-export const measuring = process.env.ADELANTO_MEASURE === "1";
+/** True when `YAPA_MEASURE=1` asks the server to log every request it sends to the indexer. */
+export const measuring = process.env.YAPA_MEASURE === "1";
 
 type HttpRequest = { method?: string; url?: string; timeout?: number };
 type HttpClient = { interceptors: { request: { use(onSend: (request: HttpRequest) => HttpRequest): unknown } } };

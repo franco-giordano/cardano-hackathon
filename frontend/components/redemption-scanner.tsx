@@ -91,7 +91,7 @@ function CameraScanner() {
                 router.push(path);
                 return;
               }
-              setStatus("Ese código QR no corresponde a un canje de Adelanto en este sitio.");
+              setStatus("Ese código QR no corresponde a un canje de Yapa en este sitio.");
             }
           }
           timer = window.setTimeout(scanFrame, 150);

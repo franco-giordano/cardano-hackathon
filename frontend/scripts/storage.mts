@@ -3,7 +3,7 @@ import { createHash } from "node:crypto";
 import { existsSync } from "node:fs";
 import { readFile } from "node:fs/promises";
 import { resolve } from "node:path";
-import { AdelantoCampaign, chainTime } from "cardano-hackathon-off-chain";
+import { YapaCampaign, chainTime } from "cardano-hackathon-off-chain";
 import { createProvider, loadConnectionEnv, resolveNetwork } from "cardano-hackathon-off-chain/node";
 import { chainOf, storageFor, storageRoot, workspace } from "../lib/storage";
 import { importCampaigns } from "../lib/storage/import-campaigns";
@@ -97,7 +97,7 @@ async function main() {
       store: store.campaigns, folder: resolve(storageRoot, "devnet"),
       onImported: migrateImage(chain, store),
       ids: seeds.map(seed => seed.id), report,
-      validate: async ({ deployment }) => Boolean(await new AdelantoCampaign({ provider, network }, deployment).readState()),
+      validate: async ({ deployment }) => Boolean(await new YapaCampaign({ provider, network }, deployment).readState()),
     });
   } else {
     console.error("Usage: storage seed-preprod [--dry-run] | import-campaign ID [--dry-run] | seed-devnet | migrate-images CHAIN | cleanup | requests | approve-request REQUEST_ID SETTINGS_JSON");

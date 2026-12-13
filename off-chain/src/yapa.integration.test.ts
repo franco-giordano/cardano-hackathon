@@ -2,7 +2,7 @@ import { config as loadDotenv } from "dotenv";
 import { type BuiltTx, MeshWallet, YaciProvider } from "@meshsdk/core";
 import { expect, it } from "vitest";
 
-import { launchAdelantoSettings, paymentKey, prepareAdelantoCampaign } from "./adelanto.js";
+import { launchYapaSettings, paymentKey, prepareYapaCampaign } from "./yapa.js";
 import { hasBundledBlueprint } from "./blueprint.js";
 import { createProvider, resolveNetwork, waitForTx, waitUntil } from "./node.js";
 import { chainTime, isLogicRegistered } from "./settings.js";
@@ -12,11 +12,11 @@ const url = process.env.INDEXER_URL?.trim();
 const required = Boolean(process.env.CARDANO_INIT_REQUIRE_DEVNET?.trim());
 const live = required || Boolean(url && hasBundledBlueprint());
 
-it.runIf(live)("settles, activates coupons, claims, sells, redeems and refunds Adelanto campaigns on Yaci", async () => {
-  if (!hasBundledBlueprint()) throw new Error("Build the on-chain blueprint before running the Adelanto integration test");
-  if (!url) throw new Error("The Adelanto integration test needs the Yaci indexer in INDEXER_URL");
+it.runIf(live)("settles, activates coupons, claims, sells, redeems and refunds Yapa campaigns on Yaci", async () => {
+  if (!hasBundledBlueprint()) throw new Error("Build the on-chain blueprint before running the Yapa integration test");
+  if (!url) throw new Error("The Yapa integration test needs the Yaci indexer in INDEXER_URL");
   const adminUrl = process.env.YACI_ADMIN_URL?.trim();
-  if (!adminUrl) throw new Error("The Adelanto integration test needs the Yaci faucet in YACI_ADMIN_URL");
+  if (!adminUrl) throw new Error("The Yapa integration test needs the Yaci faucet in YACI_ADMIN_URL");
   const provider = createProvider({ kind: "yaci", url, adminUrl });
   if (!(provider instanceof YaciProvider)) throw new Error("Expected the local provider");
   const createWallet = async () => {
@@ -54,13 +54,13 @@ it.runIf(live)("settles, activates coupons, claims, sells, redeems and refunds A
     await waitForTx(provider, built.txHash);
   }
 
-  const settings = await launchAdelantoSettings(connection, platform.wallet, {
+  const settings = await launchYapaSettings(connection, platform.wallet, {
     feeBps: 400n, maxBonusBps: 5000n, paused: false, treasury: platform.address,
   }, 60_000);
   await submit(settings.built);
 
   async function open(vestingDurationMs: number, closesIn: number, reserve = 3_000_000n) {
-    const { built, campaign } = await prepareAdelantoCampaign(
+    const { built, campaign } = await prepareYapaCampaign(
       connection, settings.deployment, platform.wallet, merchant.wallet, 60_000,
     );
     await submit(built);

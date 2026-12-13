@@ -1,18 +1,18 @@
 import {
-  AdelantoError, catalog, prepare, publicNetwork, readRedemption, submit, txStatus, openingRequestStatus, requestOpening,
-} from "@/lib/adelanto-server";
+  YapaError, catalog, prepare, publicNetwork, readRedemption, submit, txStatus, openingRequestStatus, requestOpening,
+} from "@/lib/yapa-server";
 import { StorageConflict, StorageUnavailable } from "@/lib/storage/types";
 import { indexerCallCount, measuring } from "@/lib/indexer";
 
 function errorResponse(error: unknown) {
-  if (error instanceof AdelantoError) return Response.json({ error: error.message }, { status: error.status });
+  if (error instanceof YapaError) return Response.json({ error: error.message }, { status: error.status });
   if (error instanceof StorageUnavailable) {
     return Response.json({ error: "El almacenamiento no está disponible. Volvé a intentar." }, { status: 503 });
   }
   if (error instanceof StorageConflict) {
     return Response.json({ error: "La operación cambió. Volvé a intentar." }, { status: 409 });
   }
-  console.error("Adelanto request failed");
+  console.error("Yapa request failed");
   return Response.json({
     error: "La red no pudo completar la operación. Revisá el estado de la campaña, el saldo y el colateral de tu billetera.",
   }, { status: 422 });
@@ -54,13 +54,13 @@ export async function GET(request: Request) {
 export async function POST(request: Request) {
   return respond("POST", async () => {
     const raw = await request.text();
-    if (raw.length > 40_000) throw new AdelantoError("La solicitud supera el tamaño permitido.", 413);
+    if (raw.length > 40_000) throw new YapaError("La solicitud supera el tamaño permitido.", 413);
     const body = JSON.parse(raw);
-    if (!body || typeof body !== "object" || Array.isArray(body)) throw new AdelantoError("Solicitud inválida.");
+    if (!body || typeof body !== "object" || Array.isArray(body)) throw new YapaError("Solicitud inválida.");
     if (body.operation === "catalog") {
       const { id, address, addresses } = body;
       if ((id !== undefined && typeof id !== "string") || typeof address !== "string" || !address) {
-        throw new AdelantoError("Faltan datos válidos de la billetera.");
+        throw new YapaError("Faltan datos válidos de la billetera.");
       }
       return catalog(id ?? null, address, addresses);
     }

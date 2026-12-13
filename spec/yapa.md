@@ -1,6 +1,6 @@
-# Adelanto protocol specification
+# Yapa protocol specification
 
-Adelanto lets a merchant raise money by pre-selling credits for future
+Yapa lets a merchant raise money by pre-selling credits for future
 purchases at that merchant. The fundraising target is informational. The
 merchant receives one payment at settlement, and customers can claim credits
 as they vest linearly. This spec describes the Aiken validator and its web
@@ -99,9 +99,19 @@ collateral and minimum-ADA top-ups are funded separately from principal.
 Before signing a settlement, the web app shows the network fee and the
 additional ADA needed across the state and payout outputs.
 
+## Token identity and existing campaigns
+
+New campaigns use the asset names `YAPA_STATE`, `YAPA_RECEIPT`, and
+`YAPA_CREDIT`. These bytes are part of the on-chain asset identity. Campaigns
+created with the previous asset names cannot be operated by these builders or
+made equivalent by changing a label or republishing. Preserve the previous
+application and deployment records for existing funds, receipts, and credits;
+open new campaigns separately after planning their lifecycle. A logic upgrade
+requires explicit compatibility or migration of every outstanding asset.
+
 ## ContractsLibrary composition and upgrades
 
-The CIP-57 blueprint exposes three script purposes for Adelanto.
+The CIP-57 blueprint exposes three script purposes for Yapa.
 
 | Entry | Parameters in order | Responsibility |
 | --- | --- | --- |

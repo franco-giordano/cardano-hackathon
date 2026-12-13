@@ -1,4 +1,4 @@
-// Pure bigint arithmetic for Adelanto credits and fees. Amounts on chain
+// Pure bigint arithmetic for Yapa credits and fees. Amounts on chain
 // are lovelace or atomic credit units. The legacy preview helpers below are
 // kept for the prototype frontend and historical calculations.
 

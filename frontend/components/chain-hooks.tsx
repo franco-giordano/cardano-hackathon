@@ -3,8 +3,8 @@
 import { useEffect, useRef, useState } from "react";
 
 import {
-  adelantoApi, type AdelantoCatalog, type AdelantoSubmission, type AdelantoSignRequest, type AdelantoOperation,
-} from "@/lib/adelanto-live";
+  yapaApi, type YapaCatalog, type YapaSubmission, type YapaSignRequest, type YapaOperation,
+} from "@/lib/yapa-live";
 import { useWallet, walletAddresses, type Connection } from "./wallet-context";
 
 export function useChainCampaigns(id?: string, withWallet = false) {
@@ -18,13 +18,13 @@ export function useChainCampaigns(id?: string, withWallet = false) {
   // The last answer to each request. The one asked without a wallet is kept
   // apart from the wallet's, so a screen can show what is public while the
   // wallet's answer loads, or when it fails.
-  const [responses, setResponses] = useState<Record<string, { data?: AdelantoCatalog; error?: string }>>({});
+  const [responses, setResponses] = useState<Record<string, { data?: YapaCatalog; error?: string }>>({});
   useEffect(() => {
     const controller = new AbortController();
     const request = async () => {
-      if (!connection) return adelantoApi<AdelantoCatalog>(publicUrl, undefined, controller.signal);
+      if (!connection) return yapaApi<YapaCatalog>(publicUrl, undefined, controller.signal);
       const { address, addresses } = await walletAddresses(connection.wallet);
-      return adelantoApi<AdelantoCatalog>("", { operation: "catalog", id, address, addresses }, controller.signal);
+      return yapaApi<YapaCatalog>("", { operation: "catalog", id, address, addresses }, controller.signal);
     };
     request().then((data) => setResponses((previous) => ({ ...previous, [url]: { data } })))
       .catch((error: Error) => {
@@ -44,12 +44,12 @@ export function useChainCampaigns(id?: string, withWallet = false) {
   };
 }
 
-async function sign(signRequest: AdelantoSignRequest, connection: Connection) {
+async function sign(signRequest: YapaSignRequest, connection: Connection) {
   if (await connection.wallet.getNetworkId() !== signRequest.network.networkId) {
     throw new Error(`Seleccioná ${signRequest.network.name} en tu billetera y volvé a conectar.`);
   }
   const witness = await connection.wallet.signTx(signRequest.cbor, true, false);
-  return adelantoApi<AdelantoSubmission>("", { draft: signRequest.id, witness });
+  return yapaApi<YapaSubmission>("", { draft: signRequest.id, witness });
 }
 
 /**
@@ -61,7 +61,7 @@ async function sign(signRequest: AdelantoSignRequest, connection: Connection) {
 async function waitForConfirmation(hash: string) {
   for (let delay = 2_000, total = 0; total < 100_000; total += delay, delay = Math.min(delay * 1.5, 10_000)) {
     await new Promise((resolve) => setTimeout(resolve, delay));
-    const status = await adelantoApi<{ status: string }>(`?tx=${hash}`).catch(() => null);
+    const status = await yapaApi<{ status: string }>(`?tx=${hash}`).catch(() => null);
     if (status?.status === "included") return true;
     if (status?.status === "failed") throw new Error("La transacción entró en un bloque, pero el contrato la rechazó.");
   }
@@ -75,12 +75,12 @@ export function useTransaction(refresh?: () => void) {
   const [published, setPublished] = useState<string>();
   const [redemption, setRedemption] = useState<string>();
   const [busy, setBusy] = useState(false);
-  const [settlementReview, setSettlementReview] = useState<AdelantoSignRequest>();
+  const [settlementReview, setSettlementReview] = useState<YapaSignRequest>();
   const inFlight = useRef(false);
 
   /** Resolves to true once the transaction is in a block, so a caller can chain the next one. */
   async function run(
-    action: ((connection: Connection) => Promise<AdelantoSignRequest>) | string,
+    action: ((connection: Connection) => Promise<YapaSignRequest>) | string,
     reviewed = false,
   ): Promise<boolean> {
     if (inFlight.current) return false;
@@ -104,7 +104,7 @@ export function useTransaction(refresh?: () => void) {
       }
       if (signRequest) setNotice("Confirmá la firma en tu billetera…");
       const submission = signRequest ? await sign(signRequest, state.connection) :
-        await adelantoApi<AdelantoSubmission>("", { draft: action });
+        await yapaApi<YapaSubmission>("", { draft: action });
       if (submission.status === "awaiting-merchant") {
         setRedemption(signRequest?.id);
         setNotice("Firmaste el canje. Compartí el enlace con el comercio para que lo confirme.");
@@ -132,8 +132,8 @@ export function useTransaction(refresh?: () => void) {
 
   return {
     notice, hash, redemption, published, busy,
-    start: (id: string, operation: AdelantoOperation, extra: { amount?: string; vesting?: string; receipt?: string } = {}) =>
-      run(async ({ wallet }) => adelantoApi("", { id, operation, ...await walletAddresses(wallet), ...extra })),
+    start: (id: string, operation: YapaOperation, extra: { amount?: string; vesting?: string; receipt?: string } = {}) =>
+      run(async ({ wallet }) => yapaApi("", { id, operation, ...await walletAddresses(wallet), ...extra })),
     settlementReview,
     dismissSettlementReview: () => setSettlementReview(undefined),
     confirmSettlement: () => {
@@ -142,7 +142,7 @@ export function useTransaction(refresh?: () => void) {
       return run(async () => settlementReview, true);
     },
     resume: (id: string) => run(id),
-    accept: (signRequest: AdelantoSignRequest) => run(async () => signRequest),
+    accept: (signRequest: YapaSignRequest) => run(async () => signRequest),
   };
 }
 

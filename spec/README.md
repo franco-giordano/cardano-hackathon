@@ -20,7 +20,7 @@ against: if the code and the spec disagree, one of them is wrong.
 
 ## Documents
 
-- [Adelanto](adelanto.md) specifies campaign settlement, linear credit vesting,
+- [Yapa](yapa.md) specifies campaign settlement, linear credit vesting,
   marketplace sales and refunds after platform cancellation.
-- [Product and technical design](adelanto-product-design.md) describes the
+- [Product and technical design](yapa-product-design.md) describes the
   product direction and merchant reputation.

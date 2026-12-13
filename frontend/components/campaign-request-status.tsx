@@ -2,19 +2,19 @@
 
 import Link from "next/link";
 import { useEffect, useState } from "react";
-import { adelantoApi } from "@/lib/adelanto-live";
+import { yapaApi } from "@/lib/yapa-live";
 import type { CampaignRequestStatus } from "@/lib/campaign-request";
 import { BUTTON_STYLE } from "@/lib/styles";
 import { TransactionStatus, useTransaction } from "./chain-hooks";
 
 const messages: Record<CampaignRequestStatus["status"], string> = {
   pending: "Tu campaña está pendiente de aprobación. Guardá este enlace para volver a consultar su estado.",
-  approved: "Adelanto aprobó la campaña. Firmá la apertura con la billetera con la que enviaste la solicitud.",
-  expired: "La firma de apertura venció. Pedile a Adelanto que renueve la aprobación.",
+  approved: "Yapa aprobó la campaña. Firmá la apertura con la billetera con la que enviaste la solicitud.",
+  expired: "La firma de apertura venció. Pedile a Yapa que renueve la aprobación.",
   submitting: "El envío de la apertura está en curso. Podés reintentar para recuperar el envío.",
   submitted: "La apertura se envió a Cardano. La confirmación está pendiente.",
   published: "La campaña ya está publicada. Podés cambiar sus fotos desde su presentación.",
-  failed: "Cardano rechazó la apertura. Compartí el identificador de la solicitud con Adelanto.",
+  failed: "Cardano rechazó la apertura. Compartí el identificador de la solicitud con Yapa.",
 };
 
 export function OpeningStatus({ id }: { id: string }) {
@@ -24,7 +24,7 @@ export function OpeningStatus({ id }: { id: string }) {
   const opening = useTransaction(refresh);
   useEffect(() => {
     const controller = new AbortController();
-    adelantoApi<CampaignRequestStatus>(`?opening=${encodeURIComponent(id)}`, undefined, controller.signal)
+    yapaApi<CampaignRequestStatus>(`?opening=${encodeURIComponent(id)}`, undefined, controller.signal)
       .then(data => setResult({ data }))
       .catch(error => {
         if (!controller.signal.aborted) setResult({ error: error.message });

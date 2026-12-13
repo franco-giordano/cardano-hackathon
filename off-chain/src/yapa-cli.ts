@@ -3,11 +3,11 @@ import { join } from "node:path";
 
 import { type BuiltTx, MeshWallet, output, TxBuilder, type TxInput } from "@meshsdk/core";
 
-import { creditFaceValue } from "./adelanto-data.js";
+import { creditFaceValue } from "./yapa-data.js";
 import {
-  type AdelantoConnection, AdelantoCampaign, type AdelantoDeployment, formatOutputRef,
-  launchAdelantoSettings, type OpeningTerms, paymentKey, prepareAdelantoCampaign,
-} from "./adelanto.js";
+  type YapaConnection, YapaCampaign, type YapaDeployment, formatOutputRef,
+  launchYapaSettings, type OpeningTerms, paymentKey, prepareYapaCampaign,
+} from "./yapa.js";
 import { lovelace, parseSeed, type SeedCampaign, seedTerms } from "./demo-seed.js";
 import {
   type CardanoConnectionEnv, type ChainProvider, createProvider, loadConnectionEnv, resolveNetwork,
@@ -15,7 +15,7 @@ import {
 } from "./node.js";
 import { chainTime, type SettingsDeployment } from "./settings.js";
 
-const help = `Adelanto on Cardano (amounts in lovelace or credit units)
+const help = `Yapa on Cardano (amounts in lovelace or credit units)
 
   demo [settle|cancel]                     Local Yaci only, ephemeral funded wallets
   demo web <seed.json> <folder>            Local Yaci only, open the seed's campaigns for the web
@@ -48,7 +48,7 @@ const reserve = 3_000_000n;
 /** The platform terms of the Settings the demos create. */
 const demoSettings = { feeBps: 400n, maxBonusBps: 5000n, paused: false };
 /** What the web reads for a campaign: its deployment and how to show the shop. */
-type Publication = { deployment: AdelantoDeployment; presentation?: unknown };
+type Publication = { deployment: YapaDeployment; presentation?: unknown };
 
 function present(value: string | undefined, label: string): string {
   if (!value) throw new Error(`Missing ${label}`);
@@ -107,7 +107,7 @@ async function submit(
   await waitForTx(provider, built.txHash);
 }
 
-async function show(campaign: AdelantoCampaign, walletAddress?: string) {
+async function show(campaign: YapaCampaign, walletAddress?: string) {
   const [state, receipts, vestings, offers] = await Promise.all([
     campaign.readState(), campaign.readReceipts(), campaign.readVestings(), campaign.readOffers(),
   ]);
@@ -159,8 +159,8 @@ async function fundedWallet(provider: ChainProvider, label: string, ada = faucet
 }
 
 /** Create the Settings every demo campaign opens under. */
-async function demoSettingsFor(connection: AdelantoConnection, provider: ChainProvider, platform: MeshWallet) {
-  const settings = await launchAdelantoSettings(connection, platform, {
+async function demoSettingsFor(connection: YapaConnection, provider: ChainProvider, platform: MeshWallet) {
+  const settings = await launchYapaSettings(connection, platform, {
     treasury: await platform.getChangeAddress(), ...demoSettings,
   }, delay);
   await submit(provider, "Campaign Settings", settings.built);
@@ -169,11 +169,11 @@ async function demoSettingsFor(connection: AdelantoConnection, provider: ChainPr
 
 /** Register a campaign for `merchant` and open it with the terms `termsAt` gives for the chain time. */
 async function openDemoCampaign(
-  connection: AdelantoConnection, provider: ChainProvider, settings: SettingsDeployment,
+  connection: YapaConnection, provider: ChainProvider, settings: SettingsDeployment,
   platform: MeshWallet, merchant: MeshWallet,
   termsAt: (now: number) => Omit<OpeningTerms, "payout" | "reserve">,
 ) {
-  const { built, campaign } = await prepareAdelantoCampaign(connection, settings, platform, merchant, delay);
+  const { built, campaign } = await prepareYapaCampaign(connection, settings, platform, merchant, delay);
   await submit(provider, "Registry and delegate registration", built);
   const terms = termsAt(await chainTime(provider));
   const opening = await campaign.open(merchant, { ...terms, payout: await merchant.getChangeAddress(), reserve });
@@ -187,16 +187,16 @@ async function openDemoCampaign(
  * the shop. A campaign that is already open on this chain is kept; only its
  * presentation is refreshed from the seed.
  */
-async function demoWeb(connection: AdelantoConnection, provider: ChainProvider, seedFile: string, folder: string) {
+async function demoWeb(connection: YapaConnection, provider: ChainProvider, seedFile: string, folder: string) {
   const seeds = parseSeed(load<unknown>(seedFile), demoSettings.maxBonusBps);
   mkdirSync(folder, { recursive: true });
   const pathOf = (seed: SeedCampaign) => join(folder, `${seed.id}.json`);
   const pending: SeedCampaign[] = [];
   for (const seed of seeds) {
     const path = pathOf(seed);
-    const saved = existsSync(path) ? load<Publication | AdelantoDeployment>(path) : undefined;
+    const saved = existsSync(path) ? load<Publication | YapaDeployment>(path) : undefined;
     const deployment = saved && ("deployment" in saved ? saved.deployment : saved);
-    if (deployment && await new AdelantoCampaign(connection, deployment).readState()) {
+    if (deployment && await new YapaCampaign(connection, deployment).readState()) {
       publish(path, { deployment, presentation: seed.presentation });
       console.log(`${seed.id} is already open`);
     } else {
@@ -228,7 +228,7 @@ async function demoWeb(connection: AdelantoConnection, provider: ChainProvider, 
 }
 
 async function seedPreprod(
-  connection: AdelantoConnection,
+  connection: YapaConnection,
   provider: ChainProvider,
   wallet: (role: Role) => Promise<MeshWallet>,
   seedFile: string,
@@ -251,11 +251,11 @@ async function seedPreprod(
   for (const seed of seeds) {
     const path = join(folder, `${seed.id}.json`);
     console.log(`Seeding ${seed.id}`);
-    let campaign: AdelantoCampaign;
+    let campaign: YapaCampaign;
     if (existsSync(path)) {
-      campaign = new AdelantoCampaign(connection, load<Publication>(path).deployment);
+      campaign = new YapaCampaign(connection, load<Publication>(path).deployment);
     } else {
-      const prepared = await prepareAdelantoCampaign(connection, settings, platform, merchant, delay);
+      const prepared = await prepareYapaCampaign(connection, settings, platform, merchant, delay);
       await submit(provider, "Registry and delegate registration", prepared.built);
       campaign = prepared.campaign;
       // Save the deployment before opening so a retry uses the same registry.
@@ -276,7 +276,7 @@ async function seedPreprod(
   }
 }
 
-async function fundPreprodMerchant(connection: AdelantoConnection, provider: ChainProvider, platform: MeshWallet, merchant: MeshWallet, amount: bigint) {
+async function fundPreprodMerchant(connection: YapaConnection, provider: ChainProvider, platform: MeshWallet, merchant: MeshWallet, amount: bigint) {
   if (amount <= 0n) throw new Error("Merchant funding must be positive");
   const address = await merchant.getChangeAddress();
   if (paymentKey(address) === paymentKey(await platform.getChangeAddress())) {
@@ -288,7 +288,7 @@ async function fundPreprodMerchant(connection: AdelantoConnection, provider: Cha
   return submit(provider, "Preprod merchant funding", built);
 }
 
-async function demo(connection: AdelantoConnection, provider: ChainProvider, mode: string) {
+async function demo(connection: YapaConnection, provider: ChainProvider, mode: string) {
   if (mode !== "settle" && mode !== "cancel") throw new Error("Expected demo settle, cancel or web");
   const platform = await fundedWallet(provider, "platform");
   const merchant = await fundedWallet(provider, "merchant");
@@ -361,7 +361,7 @@ async function run(command: string | undefined, args: string[]) {
   const file = present(args[0], "deployment path");
   if (command === "settings-init") {
     const platform = await wallet("platform");
-    const started = await launchAdelantoSettings(connection, platform, {
+    const started = await launchYapaSettings(connection, platform, {
       treasury: await platform.getChangeAddress(), paused: false,
       feeBps: integer(args[1], "fee bps"), maxBonusBps: integer(args[2], "max bonus bps"),
     }, args[3] ? number(args[3], "apply delay") : delay);
@@ -370,15 +370,15 @@ async function run(command: string | undefined, args: string[]) {
   }
   if (command === "prepare") {
     const [platform, merchant] = await Promise.all([wallet("platform"), wallet("merchant")]);
-    const prepared = await prepareAdelantoCampaign(
+    const prepared = await prepareYapaCampaign(
       connection, load<SettingsDeployment>(file), platform, merchant,
       args[2] ? number(args[2], "upgrade delay") : delay,
     );
     save(present(args[1], "campaign deployment path"), prepared.campaign.deployment);
     return submit(provider, "Registry and delegate registration", prepared.built);
   }
-  const config = load<Publication | AdelantoDeployment>(file);
-  const campaign = new AdelantoCampaign(connection, "deployment" in config ? config.deployment : config);
+  const config = load<Publication | YapaDeployment>(file);
+  const campaign = new YapaCampaign(connection, "deployment" in config ? config.deployment : config);
   switch (command) {
     case "open": {
       const [merchant, platform] = await Promise.all([wallet("merchant"), wallet("platform")]);

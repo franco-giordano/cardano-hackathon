@@ -8,7 +8,7 @@ import { useWallet } from "@/components/wallet-context";
 import { Header, Page } from "@/components/header";
 import {
   endOfDay, vestedBy, formatAda, formatCredits, formatDay, sumReceipts, type ChainCampaign,
-} from "@/lib/adelanto-live";
+} from "@/lib/yapa-live";
 import { BUTTON_STYLE, GRID_STYLE, TITLE_STYLE } from "@/lib/styles";
 
 // A summary reads in two places, cut and never rounded up. The exact amounts

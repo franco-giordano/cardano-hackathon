@@ -1,6 +1,6 @@
 import { z } from "zod";
 import { MAX_CAMPAIGN_IMAGES, presentationFields, requestedPhoto } from "./campaign-media";
-import type { AdelantoSignRequest } from "./adelanto-live";
+import type { YapaSignRequest } from "./yapa-live";
 
 export const campaignRequest = presentationFields.extend({
   id: z.uuid(),
@@ -21,7 +21,7 @@ export function openingPhotos(chain: string, request: CampaignRequest) {
 export type CampaignRequestStatus = {
   shop: string;
   status: "pending" | "approved" | "expired" | "submitted" | "published" | "failed" | "submitting";
-  signing?: AdelantoSignRequest;
+  signing?: YapaSignRequest;
   hash?: string;
   draft?: string;
 };

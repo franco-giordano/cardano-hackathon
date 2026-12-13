@@ -4,7 +4,7 @@ import { resolve } from "node:path";
 import { cacheLife, cacheTag, revalidateTag } from "next/cache";
 
 import {
-  AdelantoCampaign, type AdelantoConnection, type AdelantoDeployment, BPS, type BuiltTx, TxBuilder,
+  YapaCampaign, type YapaConnection, type YapaDeployment, BPS, type BuiltTx, TxBuilder,
   chainTime, type CampaignState, type CampaignTerms, creditsFor, formatOutputRef, hasBundledBlueprint,
   linearVested, paymentFor, paymentKey,
 } from "cardano-hackathon-off-chain";
@@ -13,9 +13,9 @@ import {
 } from "cardano-hackathon-off-chain/node";
 
 import type {
-  AdelantoNetwork, AdelantoOperation, AdelantoSignRequest, AdelantoSubmission, ChainCampaign, ChainReceipt,
+  YapaNetwork, YapaOperation, YapaSignRequest, YapaSubmission, ChainCampaign, ChainReceipt,
   VestingSchedule,
-} from "./adelanto-live";
+} from "./yapa-live";
 import { z } from "zod";
 import { campaignRequest, openingPhotos, type CampaignRequestStatus } from "./campaign-request";
 import { chainOf, storageFor, workspace } from "./storage";
@@ -29,7 +29,7 @@ const outputRef = /^([0-9a-f]{64})#(\d{1,5})$/;
 const txHash = /^[0-9a-f]{64}$/;
 type RequestBody = Record<string, unknown>;
 
-export class AdelantoError extends Error {
+export class YapaError extends Error {
   constructor(message: string, readonly status: number = 400) {
     super(message);
   }
@@ -39,7 +39,7 @@ function loadEnv() {
   const result = loadConnectionEnv([
     resolve(workspace, "../.env"), resolve(workspace, ".env.local"),
   ]);
-  if (!result.ok) throw new AdelantoError("La conexión a Cardano no está configurada.", 503);
+  if (!result.ok) throw new YapaError("La conexión a Cardano no está configurada.", 503);
   return result.env;
 }
 
@@ -48,7 +48,7 @@ const transactionExplorers: Partial<Record<CardanoConnectionEnv["network"], stri
   preview: "https://preview.cardanoscan.io/transaction/",
 };
 
-function networkOf(env: CardanoConnectionEnv): AdelantoNetwork {
+function networkOf(env: CardanoConnectionEnv): YapaNetwork {
   const admin = env.provider.kind === "yaci" ? env.provider.adminUrl : undefined;
   const url = admin ? new URL(admin) : null;
   const isLocal = url && ["localhost", "127.0.0.1", "[::1]"].includes(url.hostname);
@@ -60,7 +60,7 @@ function networkOf(env: CardanoConnectionEnv): AdelantoNetwork {
   };
 }
 
-export function publicNetwork(): AdelantoNetwork {
+export function publicNetwork(): YapaNetwork {
   return networkOf(loadEnv());
 }
 
@@ -81,7 +81,7 @@ async function connect() {
 }
 
 type Connection = Awaited<ReturnType<typeof connect>>;
-type Network = AdelantoConnection["network"];
+type Network = YapaConnection["network"];
 
 /*
  * What the screens read from the chain is kept in the server's memory with
@@ -125,19 +125,19 @@ async function readClock(): Promise<{ network: Network; now: number }> {
   return { network, now };
 }
 
-type Reading = Awaited<ReturnType<typeof readClock>> & { publicNetwork: AdelantoNetwork; storage: ReturnType<typeof storageFor> };
+type Reading = Awaited<ReturnType<typeof readClock>> & { publicNetwork: YapaNetwork; storage: ReturnType<typeof storageFor> };
 type CampaignRead = {
   network: Network;
   id: string;
-  deployment: AdelantoDeployment;
+  deployment: YapaDeployment;
   // Changes across server instances when a known transaction is confirmed.
   revision: string;
 };
 
 async function readRecord(storage: ReturnType<typeof storageFor>, id: string) {
-  if (!campaignId.test(id)) throw new AdelantoError("Campaña inválida.", 404);
+  if (!campaignId.test(id)) throw new YapaError("Campaña inválida.", 404);
   const record = await storage.campaigns.get(id);
-  if (record && !hasBundledBlueprint()) throw new AdelantoError("Primero compilá los contratos de Adelanto.", 503);
+  if (record && !hasBundledBlueprint()) throw new YapaError("Primero compilá los contratos de Yapa.", 503);
   return record;
 }
 
@@ -145,31 +145,31 @@ async function readRecord(storage: ReturnType<typeof storageFor>, id: string) {
 async function openCampaign(connection: Connection, id: string) {
   const record = await readRecord(connection.storage, id);
   return record && {
-    campaign: new AdelantoCampaign(connection, record.deployment), presentation: record.presentation,
+    campaign: new YapaCampaign(connection, record.deployment), presentation: record.presentation,
   };
 }
 
-const readCampaigns = new Map<string, AdelantoCampaign>();
+const readCampaigns = new Map<string, YapaCampaign>();
 
 function campaignForReading({ network, deployment }: CampaignRead) {
   const key = `${chainOf(network)}/${JSON.stringify(deployment)}`;
   let campaign = readCampaigns.get(key);
   if (!campaign) {
-    campaign = new AdelantoCampaign({ provider: readProvider(loadEnv()), network }, deployment);
+    campaign = new YapaCampaign({ provider: readProvider(loadEnv()), network }, deployment);
     readCampaigns.set(key, campaign);
   }
   return campaign;
 }
 
-function keyOfAddress(address: string, network: AdelantoNetwork) {
+function keyOfAddress(address: string, network: YapaNetwork) {
   const prefix = network.networkId === 0 ? "addr_test1" : "addr1";
   if (!address.startsWith(prefix) || address.length > 120) {
-    throw new AdelantoError(`Usá una billetera de ${network.name}.`);
+    throw new YapaError(`Usá una billetera de ${network.name}.`);
   }
   try {
     return paymentKey(address);
   } catch {
-    throw new AdelantoError("La dirección de la billetera no es válida.");
+    throw new YapaError("La dirección de la billetera no es válida.");
   }
 }
 
@@ -183,14 +183,14 @@ function vestingOf(terms: CampaignTerms, settledAt: number | null): VestingSched
   return { start, end: start + terms.vestingDurationMs };
 }
 
-function walletAddresses(primary: string | null, additional: unknown, network: AdelantoNetwork) {
+function walletAddresses(primary: string | null, additional: unknown, network: YapaNetwork) {
   const addresses = new Map<string, string>();
   const extra = additional === undefined ? [] : additional;
   if (!Array.isArray(extra) || extra.length > 256) {
-    throw new AdelantoError("La lista de direcciones de la billetera no es válida.");
+    throw new YapaError("La lista de direcciones de la billetera no es válida.");
   }
   for (const address of [...(primary ? [primary] : []), ...extra]) {
-    if (typeof address !== "string") throw new AdelantoError("La dirección de la billetera no es válida.");
+    if (typeof address !== "string") throw new YapaError("La dirección de la billetera no es válida.");
     addresses.set(address, keyOfAddress(address, network));
   }
   return addresses;
@@ -289,7 +289,7 @@ async function readState(read: CampaignRead): Promise<CampaignState | null> {
   try {
     return (await campaign.readState())?.datum ?? null;
   } catch (error) {
-    if (error instanceof Error && /Adelanto (datum|output)/.test(error.message)) return null;
+    if (error instanceof Error && /Yapa (datum|output)/.test(error.message)) return null;
     throw error;
   }
 }
@@ -347,7 +347,7 @@ export async function catalog(id: string | null, address: string | null, additio
   const addresses = walletAddresses(address, additional, reading.publicNetwork);
   if (id) {
     const campaign = await readCampaign(reading, id, addresses, true);
-    if (!campaign) throw new AdelantoError("Esta campaña todavía no está abierta en esta red.", 404);
+    if (!campaign) throw new YapaError("Esta campaña todavía no está abierta en esta red.", 404);
     return { network: reading.publicNetwork, campaigns: [campaign] };
   }
   const ids = await reading.storage.campaigns.list();
@@ -365,25 +365,25 @@ export async function campaignEditContext(id: string, address: string) {
   const storage = storageFor(chain);
   const signer = keyOfAddress(address, networkOf(env));
   const record = await readRecord(storage, id);
-  if (!record) throw new AdelantoError("Campaña no disponible.", 404);
-  const campaign = new AdelantoCampaign({ provider, network }, record.deployment);
+  if (!record) throw new YapaError("Campaña no disponible.", 404);
+  const campaign = new YapaCampaign({ provider, network }, record.deployment);
   const state = await campaign.readState();
-  if (!state) throw new AdelantoError("Campaña no disponible.", 404);
-  if (signer !== state.datum.terms.merchant) throw new AdelantoError("Sólo el comercio puede editar la campaña.", 403);
+  if (!state) throw new YapaError("Campaña no disponible.", 404);
+  if (signer !== state.datum.terms.merchant) throw new YapaError("Sólo el comercio puede editar la campaña.", 403);
   const gallery = await storage.media.get(id);
-  if (!gallery) throw new AdelantoError("Campaña no disponible.", 404);
+  if (!gallery) throw new YapaError("Campaña no disponible.", 404);
   return { chain, media: storage.media, gallery };
 }
 
 function field(body: RequestBody, key: string, pattern?: RegExp) {
   const value = body[key];
   if (typeof value !== "string" || !value || (pattern && !pattern.test(value))) {
-    throw new AdelantoError("Faltan datos válidos para la operación.");
+    throw new YapaError("Faltan datos válidos para la operación.");
   }
   return value;
 }
 
-function signRequest(connection: Pick<Connection, "publicNetwork">, draft: Draft, built: BuiltTx): AdelantoSignRequest {
+function signRequest(connection: Pick<Connection, "publicNetwork">, draft: Draft, built: BuiltTx): YapaSignRequest {
   return {
     id: draft.id, cbor: built.partialTx, network: connection.publicNetwork, operation: draft.operation,
     shop: draft.merchant, amount: draft.amount,
@@ -397,11 +397,11 @@ async function saveDraft(connection: Connection, draft: Omit<Draft, "version" | 
 }
 
 async function readDraft(connection: Connection, id: string) {
-  if (!draftId.test(id)) throw new AdelantoError("Firma inválida.", 404);
+  if (!draftId.test(id)) throw new YapaError("Firma inválida.", 404);
   const draft = await connection.storage.drafts.get(id);
-  if (!draft || draft.chain !== connection.chain) throw new AdelantoError("No se encontró la firma en esta red.", 404);
+  if (!draft || draft.chain !== connection.chain) throw new YapaError("No se encontró la firma en esta red.", 404);
   if ((draft.stage === "payer" || draft.stage === "merchant") && connection.now >= draft.expires) {
-    throw new AdelantoError("La transacción venció. Preparala de nuevo.", 409);
+    throw new YapaError("La transacción venció. Preparala de nuevo.", 409);
   }
   return draft;
 }
@@ -410,7 +410,7 @@ export async function readRedemption(id: string) {
   const connection = await connect();
   const draft = await readDraft(connection, id);
   if (draft.operation !== "redeem" || draft.stage !== "merchant") {
-    throw new AdelantoError("El canje no está pendiente de la firma del comercio.", 409);
+    throw new YapaError("El canje no está pendiente de la firma del comercio.", 409);
   }
   return signRequest(connection, draft, await connection.builder.restore(draft.tx));
 }
@@ -432,22 +432,22 @@ async function requestNetwork() {
 
 async function openingRequestContext(body: RequestBody, origin: string) {
   const parsed = campaignRequest.safeParse(body);
-  if (!parsed.success) throw new AdelantoError("Revisá los datos de la campaña.");
+  if (!parsed.success) throw new YapaError("Revisá los datos de la campaña.");
   const request = parsed.data;
   const { chain, publicNetwork } = await requestNetwork();
   keyOfAddress(request.address, publicNetwork);
-  const message = (expires: number) => "Adelanto · Solicitar campaña\n" +
+  const message = (expires: number) => "Yapa · Solicitar campaña\n" +
     JSON.stringify({ origin, chain, expires, ...request });
   return { request, chain, message };
 }
 
 async function signedOpeningRequest(body: RequestBody, context: Awaited<ReturnType<typeof openingRequestContext>>) {
   const signed = requestProof.safeParse(body);
-  if (!signed.success) throw new AdelantoError("La firma de la billetera no es válida.", 403);
+  if (!signed.success) throw new YapaError("La firma de la billetera no es válida.", 403);
   const { expires, proof } = signed.data;
   if (expires <= Date.now() || expires > Date.now() + requestLifetime ||
       !await checkSignature(context.message(expires), proof, context.request.address).catch(() => false)) {
-    throw new AdelantoError("La firma venció o no corresponde a la billetera.", 403);
+    throw new YapaError("La firma venció o no corresponde a la billetera.", 403);
   }
   return storageFor(context.chain);
 }
@@ -456,7 +456,7 @@ export async function openingPhotoContext(body: RequestBody, origin: string, dig
   const context = await openingRequestContext(body, origin);
   const { request, chain } = context;
   const index = request.photos?.findIndex(photo => photo.digest === digest) ?? -1;
-  if (index < 0) throw new AdelantoError("La foto no coincide con la solicitud firmada.", 403);
+  if (index < 0) throw new YapaError("La foto no coincide con la solicitud firmada.", 403);
   const { media } = await signedOpeningRequest(body, context);
   return { media, path: openingPhotos(chain, request)[index].path };
 }
@@ -470,17 +470,17 @@ export async function requestOpening(body: RequestBody, origin: string) {
   }
   const { requests, media } = await signedOpeningRequest(body, context);
   const uploaded = await Promise.all(openingPhotos(chain, request).map(({ path }) => media.staged(path)));
-  if (uploaded.includes(false)) throw new AdelantoError("Faltan fotos por subir. Volvé a enviar la solicitud.");
+  if (uploaded.includes(false)) throw new YapaError("Faltan fotos por subir. Volvé a enviar la solicitud.");
   await requests.create(request);
   return { id: request.id };
 }
 
 export async function openingRequestStatus(id: string): Promise<CampaignRequestStatus> {
-  if (!draftId.test(id)) throw new AdelantoError("Solicitud inválida.", 404);
+  if (!draftId.test(id)) throw new YapaError("Solicitud inválida.", 404);
   const { chain, network, publicNetwork } = await requestNetwork();
   const storage = storageFor(chain);
   const saved = await storage.requests.get(id);
-  if (!saved) throw new AdelantoError("No se encontró la solicitud en esta red.", 404);
+  if (!saved) throw new YapaError("No se encontró la solicitud en esta red.", 404);
   const { request: { shop }, draftId: approval } = saved;
   if (!approval) return { shop, status: "pending" };
   const draft = await storage.drafts.get(approval);
@@ -503,18 +503,18 @@ export async function openingRequestStatus(id: string): Promise<CampaignRequestS
   return { shop, status: "approved", signing: signRequest({ publicNetwork }, draft, await connection.builder.restore(draft.tx)) };
 }
 
-export async function prepare(body: RequestBody): Promise<AdelantoSignRequest> {
+export async function prepare(body: RequestBody): Promise<YapaSignRequest> {
   const connection = await connect();
   const address = field(body, "address");
   const addresses = walletAddresses(address, body.addresses, connection.publicNetwork);
   const keys = new Set(addresses.values());
   const funding = walletAddresses(address, body.fundingAddresses, connection.publicNetwork);
   if ([...funding.keys()].some(candidate => !addresses.has(candidate))) {
-    throw new AdelantoError("La dirección de pago no pertenece a la billetera conectada.");
+    throw new YapaError("La dirección de pago no pertenece a la billetera conectada.");
   }
-  const op = field(body, "operation", /^(contribute|settle|cancel|activate|refund|claim|redeem)$/) as AdelantoOperation;
+  const op = field(body, "operation", /^(contribute|settle|cancel|activate|refund|claim|redeem)$/) as YapaOperation;
   const utxos = (await Promise.all([...funding.keys()].map(candidate => connection.provider.fetchAddressUTxOs(candidate)))).flat();
-  if (!utxos.length) throw new AdelantoError(`Tu billetera no tiene fondos en ${connection.publicNetwork.name}.`);
+  if (!utxos.length) throw new YapaError(`Tu billetera no tiene fondos en ${connection.publicNetwork.name}.`);
   const payer = {
     getChangeAddress: async () => address,
     getUsedAddresses: async () => [...addresses.keys()],
@@ -522,11 +522,11 @@ export async function prepare(body: RequestBody): Promise<AdelantoSignRequest> {
   };
   const id = field(body, "id", campaignId);
   const record = await openCampaign(connection, id);
-  if (!record) throw new AdelantoError("No se encontró la campaña.", 404);
+  if (!record) throw new YapaError("No se encontró la campaña.", 404);
   const { campaign, presentation } = record;
   let built: BuiltTx;
   let amount: string | undefined;
-  let settlementCost: AdelantoSignRequest["settlementCost"];
+  let settlementCost: YapaSignRequest["settlementCost"];
   switch (op) {
     case "contribute":
     case "redeem":
@@ -558,7 +558,7 @@ export async function prepare(body: RequestBody): Promise<AdelantoSignRequest> {
     }
   }
   if (!built.signers.keyHashes.some(key => keys.has(key))) {
-    throw new AdelantoError("La billetera conectada no puede firmar la operación.");
+    throw new YapaError("La billetera conectada no puede firmar la operación.");
   }
   const draft = await saveDraft(connection, {
     chain: connection.chain, id: randomUUID(), expires: built.validity?.until ?? connection.now + 180_000,
@@ -567,7 +567,7 @@ export async function prepare(body: RequestBody): Promise<AdelantoSignRequest> {
   return { ...draft, settlementCost };
 }
 
-export async function submit(body: RequestBody): Promise<AdelantoSubmission> {
+export async function submit(body: RequestBody): Promise<YapaSubmission> {
   const connection = await connect();
   const draft = await readDraft(connection, field(body, "draft", draftId));
   if (draft.stage === "submitted") {
@@ -578,15 +578,15 @@ export async function submit(body: RequestBody): Promise<AdelantoSubmission> {
   const built = await connection.builder.restore(draft.tx);
   const pending = built.missing.length;
   await built.addWitnesses(witness);
-  if (built.missing.length >= pending) throw new AdelantoError("La billetera no firmó con la clave requerida.");
+  if (built.missing.length >= pending) throw new YapaError("La billetera no firmó con la clave requerida.");
   if (built.missing.length > 0) {
     if (draft.operation !== "redeem" || draft.stage !== "payer") {
-      throw new AdelantoError("Faltan firmas para enviar la transacción.");
+      throw new YapaError("Faltan firmas para enviar la transacción.");
     }
     const record = await openCampaign(connection, draft.campaign);
     const current = await record?.campaign.readState();
     if (built.missing.length !== 1 || built.missing[0].keyHash !== current?.datum.terms.merchant) {
-      throw new AdelantoError("El comprador debe firmar antes que el comercio.");
+      throw new YapaError("El comprador debe firmar antes que el comercio.");
     }
     await connection.storage.drafts.update(draft, "merchant", built.toJSON());
     return { hash: built.txHash, status: "awaiting-merchant" };
@@ -604,11 +604,11 @@ async function completeSubmission(connection: Connection, draft: Draft, recoveri
       await signed.submit();
     },
   });
-  if (status === "busy") throw new AdelantoError("El envío sigue en curso. Volvé a intentar.", 409);
-  if (status === "expired") throw new AdelantoError("La transacción venció. Preparala de nuevo.", 409);
-  if (status === "unavailable") throw new AdelantoError("No se pudo verificar el envío. Volvé a intentar.", 503);
+  if (status === "busy") throw new YapaError("El envío sigue en curso. Volvé a intentar.", 409);
+  if (status === "expired") throw new YapaError("La transacción venció. Preparala de nuevo.", 409);
+  if (status === "unavailable") throw new YapaError("No se pudo verificar el envío. Volvé a intentar.", 503);
   revalidateTag(tagOf(connection.network, draft.campaign), { expire: 0 });
-  return { hash: draft.tx.txHash, status: "submitted", campaign: draft.publication ? draft.campaign : undefined } satisfies AdelantoSubmission;
+  return { hash: draft.tx.txHash, status: "submitted", campaign: draft.publication ? draft.campaign : undefined } satisfies YapaSubmission;
 }
 
 async function lookupTransaction(provider: ChainProvider, hash: string) {
@@ -630,7 +630,7 @@ async function lookupTransaction(provider: ChainProvider, hash: string) {
 }
 
 export async function txStatus(hash: string) {
-  if (!txHash.test(hash)) throw new AdelantoError("Identificador de transacción inválido.");
+  if (!txHash.test(hash)) throw new YapaError("Identificador de transacción inválido.");
   const env = loadEnv();
   const provider = readProvider(env);
   const network = env.provider.kind === "yaci" ? (await readClock()).network : env.network;

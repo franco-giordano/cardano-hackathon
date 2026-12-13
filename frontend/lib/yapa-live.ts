@@ -1,7 +1,7 @@
 import type { CampaignPhoto } from "./campaign-media";
 import { linearVested } from "cardano-hackathon-off-chain/math";
 
-export type AdelantoNetwork = {
+export type YapaNetwork = {
   name: string;
   networkId: number;
   localWallet: string | null;
@@ -59,24 +59,24 @@ export type ChainReceipt = {
   available: string;
 };
 
-export type AdelantoCatalog = {
-  network: AdelantoNetwork;
+export type YapaCatalog = {
+  network: YapaNetwork;
   campaigns: ChainCampaign[];
 };
 
-export type AdelantoOperation = "contribute" | "settle" | "cancel" | "activate" | "refund" | "claim" | "redeem";
+export type YapaOperation = "contribute" | "settle" | "cancel" | "activate" | "refund" | "claim" | "redeem";
 
-export type AdelantoSignRequest = {
+export type YapaSignRequest = {
   id: string;
   cbor: string;
-  network: AdelantoNetwork;
-  operation: AdelantoOperation | "open";
+  network: YapaNetwork;
+  operation: YapaOperation | "open";
   shop: string;
   amount?: string;
   settlementCost?: { fee: string; topUp: string };
 };
 
-export type AdelantoSubmission = {
+export type YapaSubmission = {
   hash: string;
   status: "submitted" | "awaiting-merchant";
   campaign?: string;
@@ -237,8 +237,8 @@ export function splitCampaigns(campaigns: ChainCampaign[]) {
   };
 }
 
-export async function adelantoApi<T>(url = "", body?: unknown, signal?: AbortSignal): Promise<T> {
-  const response = await fetch(`/api/adelanto${url}`, {
+export async function yapaApi<T>(url = "", body?: unknown, signal?: AbortSignal): Promise<T> {
+  const response = await fetch(`/api/yapa${url}`, {
     cache: "no-store",
     signal,
     ...(body === undefined ? {} : {

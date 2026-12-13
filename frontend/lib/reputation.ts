@@ -51,7 +51,7 @@ const TRACK_RECORD = [
   },
   {
     key: "tenure",
-    title: "Un año en Adelanto",
+    title: "Un año en Yapa",
     detail: "Se cumple sola cuando el comercio lleva un año en la aplicación.",
   },
   {

@@ -15,9 +15,9 @@ const openSans = Open_Sans({
 });
 
 export const metadata: Metadata = {
-  title: { default: "Adelanto", template: "%s · Adelanto" },
+  title: { default: "Yapa", template: "%s · Yapa" },
   description:
-    "Comprá créditos en los comercios de tu barrio y llevate más. Si el comercio cierra, lo que no se le liberó vuelve a vos.",
+    "Comprá créditos en los comercios de tu barrio y llevate más.",
 };
 
 export const viewport: Viewport = {

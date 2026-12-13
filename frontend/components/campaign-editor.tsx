@@ -4,11 +4,11 @@ import { useRef, useState, type FormEvent } from "react";
 
 import { BUTTON_STYLE } from "@/lib/styles";
 import { MAX_CAMPAIGN_IMAGES, type CampaignEdit, type EditChallenge } from "@/lib/campaign-media";
-import type { ChainCampaign } from "@/lib/adelanto-live";
+import type { ChainCampaign } from "@/lib/yapa-live";
 import { photoDigest, PhotoFields, photoSelectionError, sendPhotoEdit, type PhotoSelection } from "./campaign-photo-fields";
 import { useWallet, walletAddresses, type Connection } from "./wallet-context";
 
-const route = "/api/adelanto/media";
+const route = "/api/yapa/media";
 const inputStyle = "w-full border border-primary-container bg-surface px-space-sm py-space-xs";
 
 type MerchantWallet = { address: string; wallet: Connection["wallet"] };

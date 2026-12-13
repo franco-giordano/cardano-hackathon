@@ -2,11 +2,11 @@ use aiken/crypto.{VerificationKeyHash}
 use cardano/address.{Address}
 use cardano/transaction.{OutputReference}
 
-pub const state_token = "ADELANTO_STATE"
+pub const state_token = "YAPA_STATE"
 
-pub const receipt_token = "ADELANTO_RECEIPT"
+pub const receipt_token = "YAPA_RECEIPT"
 
-pub const credit_token = "ADELANTO_CREDIT"
+pub const credit_token = "YAPA_CREDIT"
 
 pub const basis_points = 10_000
 

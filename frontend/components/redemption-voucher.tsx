@@ -3,7 +3,7 @@
 import { useMemo, useState } from "react";
 import QRCode from "qrcode";
 
-import { parseUnits, formatCredits } from "@/lib/adelanto-live";
+import { parseUnits, formatCredits } from "@/lib/yapa-live";
 import { redemptionPath } from "@/lib/redemption-link";
 import { BUTTON_STYLE } from "@/lib/styles";
 import { TransactionStatus, useTransaction } from "./chain-hooks";
